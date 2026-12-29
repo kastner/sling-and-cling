@@ -64,7 +64,7 @@ const CORE = [0xff7fb0, 0xff5136, 0xe08a4a, 0xa9a3c9, 0x8fa3b8, 0x7b78a8, 0xffe4
 const core = new THREE.Mesh(ballLook, new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 70, specular: 0x888888 }));
 core.castShadow = true; scene.add(core);
 
-const SLING = [0xff9ecb, 0xffc93f, 0x4fd18b, 0x4a4a63, 0x4fa8ff, 0xd8dee9, 0xff5fd2];
+const SLING = [[0xff9ecb], [0xffc93f], [0x4fd18b], [0x4a4a63], [0x4fa8ff], [0xd8dee9], [0xa04dff, 0x2f8bff, 0x2fd06b, 0xffe033, 0xff8a1f, 0xff2f4f]];
 // Dots on the ground along the exact line of the shot.
 const guide = new THREE.InstancedMesh(new THREE.CylinderGeometry(1, 1, .3, 8), new THREE.MeshBasicMaterial({ color: 0x38194f }), 14);
 guide.frustumCulled = false; scene.add(guide);
@@ -96,7 +96,7 @@ function reset() {
   drag = null; hush();
   run = S.createRun(save.levels, seeded(save.runs * 7919 + 1));
   stuck = []; bits.length = 0; spin.identity(); pull = aim = steer = combo = zone = lift = winning = 0; camOffset.set(0, 0, 0);
-  core.material.color.copy(coreColor.setHex(CORE[S.tier(save.levels.core)])); core.material.emissiveIntensity = 0; sling.setColor(SLING[S.tier(save.levels.sling)]);
+  core.material.color.copy(coreColor.setHex(CORE[S.tier(save.levels.core)])); core.material.emissiveIntensity = 0; sling.setColors(SLING[S.tier(save.levels.sling)]);
   if (save.best) { const z = save.best, x = S.place(S.stepsAt(z), -5)[0]; flag.position.set(x, S.groundAt(x, z), z); flag.scale.setScalar(S.scaleAt(z)); }
   flag.visible = !!save.best;
   $('trip').firstChild.hidden = !save.best; $('trip').firstChild.style.bottom = tripShare(save.best);

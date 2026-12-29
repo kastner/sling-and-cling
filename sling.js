@@ -8,13 +8,14 @@ const N = 27, HALF = .27, TIE = .19, LINK = .64 / (N - 1), GRAVITY = 5, STEP = 1
 
 export function createSling(scene) {
   const wood = new THREE.MeshLambertMaterial({ color: 0xc47739, flatShading: true }), cap = new THREE.MeshLambertMaterial({ color: 0xff5a7d, flatShading: true });
-  const rubber = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide }), knot = new THREE.MeshLambertMaterial({ flatShading: true });
+  const rubber = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide });
+  const knots = [-.014, .014].map(y => ({ y, material: new THREE.MeshLambertMaterial({ flatShading: true }) }));
   const ties = [-1, 1].map(side => {
     const x = side * HALF, post = new THREE.Group();
     const add = (geometry, material) => { const m = new THREE.Mesh(geometry, material); m.castShadow = true; post.add(m); };
     add(new THREE.CylinderGeometry(.026, .042, .28, 8).translate(0, .11, 0), wood);
     add(new THREE.IcosahedronGeometry(.042, 1).translate(0, .265, 0), cap);
-    for (const y of [-.014, .014]) add(new THREE.TorusGeometry(.031, .011, 5, 9).rotateX(Math.PI / 2).translate(0, TIE + y, 0), knot);
+    for (const { y, material } of knots) add(new THREE.TorusGeometry(.031, .011, 5, 9).rotateX(Math.PI / 2).translate(0, TIE + y, 0), material);
     post.position.set(x, groundAt(x, 0), 0); post.rotation.z = -side * .1;
     scene.add(post);
     return new THREE.Vector3(x + side * .027, post.position.y + TIE, 0);
@@ -23,15 +24,17 @@ export function createSling(scene) {
   const points = Array.from({ length: N }, () => ({ at: new THREE.Vector3(), was: new THREE.Vector3() }));
   // Four corners per point make a chunky strap, widening into a darker pouch in the middle.
   const pouch = i => THREE.MathUtils.smoothstep(1 - Math.abs(i / (N - 1) * 2 - 1), .5, .85);
-  const corners = new Float32Array(N * 12), index = [], shades = [];
+  const corners = new Float32Array(N * 12), index = [], shades = [], stripes = [];
   for (let i = 0; i < N; i++) for (let k = 0; k < 4; k++) {
-    shades.push(...[1, 1, 1].map(c => c - .45 * pouch(i)));
+    shades.push(...[1, 1, 1].map(c => c - .3 * pouch(i)));
+    stripes.push(0, k < 2 ? 1 : 0);        // the colours run in stripes from the bottom edge to the top
     const a = i * 4 + k, b = i * 4 + (k + 1) % 4;
     if (i < N - 1) index.push(a, b, a + 4, b, b + 4, a + 4);
   }
   const geometry = new THREE.BufferGeometry().setIndex(index);
   geometry.setAttribute('position', new THREE.BufferAttribute(corners, 3));
   geometry.setAttribute('color', new THREE.Float32BufferAttribute(shades, 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(stripes, 2));
   const strap = new THREE.Mesh(geometry, rubber); strap.castShadow = true; strap.frustumCulled = false;
   scene.add(strap);
 
@@ -62,7 +65,13 @@ export function createSling(scene) {
   }
 
   return {
-    setColor(hex) { rubber.color.setHex(hex); knot.color.setHex(hex); },
+    // One colour, or several for stripes, bottom to top.
+    setColors(colors) {
+      rubber.map?.dispose();
+      rubber.map = new THREE.DataTexture(new Uint8Array(colors.flatMap(c => [c >> 16, c >> 8 & 255, c & 255, 255])), 1, colors.length);
+      rubber.map.colorSpace = THREE.SRGBColorSpace; rubber.map.needsUpdate = rubber.needsUpdate = true;
+      knots[0].material.color.setHex(colors[0]); knots[1].material.color.setHex(colors.at(-1));
+    },
     // Lay the strap in a U behind the ball.
     settle(ball) {
       points.forEach((p, i) => {
