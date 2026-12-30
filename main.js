@@ -1,24 +1,36 @@
 import * as THREE from 'three';
 import * as S from './sim.js';
-import { ITEMS } from './items.js';
+import { ITEMS, POST } from './items.js';
 import { buildModel } from './models.js';
 import { createWorld } from './world.js';
 import { createSling } from './sling.js';
 import { GATES, createFinish } from './finish.js';
 import { createPost } from './post.js';
 import { audio } from './audio.js';
+import { encodeSave, decodeSave } from './code.js';
 
 const $ = id => document.getElementById(id);
 const { clamp, damp } = THREE.MathUtils;
 const UP = new THREE.Vector3(0, 1, 0), calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 // ---------- Saved progress: this browser, plus the artifact's own per-person storage when it has one.
+// A browser that won't store anything gets a save code on screen, also kept in the address so a reload is safe.
 const KEY = 'sling-and-cling';
 let save = { coins: 0, earned: 0, best: 0, haul: 0, runs: 0, stars: 0, laps: 0, erased: 0, muted: false, levels: { sling: 0, goo: 0, core: 0, coins: 0 } }, cloud = null, found = null, writing = Promise.resolve();
-try { save = { ...save, ...JSON.parse(localStorage.getItem(KEY)) }; } catch {}
+let blocked = false;
+const fromCode = kept => ({ ...save, ...kept, haul: 0, runs: 3, earned: kept.coins });
+try {
+  localStorage.setItem(KEY + '-test', 1); localStorage.removeItem(KEY + '-test');
+  save = { ...save, ...JSON.parse(localStorage.getItem(KEY)) };
+} catch {
+  blocked = true;
+  const kept = decodeSave(location.hash.slice(1));
+  if (kept) save = fromCode(kept);
+}
 function store() {
   save.updated = Date.now();
   try { localStorage.setItem(KEY, JSON.stringify(save)); } catch {}
+  if (blocked) history.replaceState(null, '', '#' + encodeSave(save));
   if (cloud) { const copy = structuredClone(save); writing = writing.then(() => cloud.set(copy)).catch(() => {}); }
 }
 async function connectCloud() {
@@ -33,7 +45,7 @@ async function connectCloud() {
 function adopt() {
   const theirs = { ...save, laps: 0, erased: 0, ...found.data }, newer = theirs.erased - save.erased || theirs.earned - save.earned || theirs.updated - save.updated;
   if (newer > 0) save = theirs;
-  cloud = found.doc; found = null;
+  cloud = found.doc; found = null; blocked = false;
   store(); applyMute();
 }
 
@@ -49,7 +61,7 @@ scene.add(sun, sun.target, ambient);
 
 // Every item, wherever it is (on the hill, in the air, on the ball), is drawn from one instanced mesh per kind.
 const CAP = 70, itemMaterial = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), kinds = {};
-for (const { id } of ITEMS) {
+for (const id of [...ITEMS.map(i => i.id), POST.id, 'strap']) {
   const mesh = kinds[id] = new THREE.InstancedMesh(buildModel(id), itemMaterial, CAP);
   mesh.count = 0; mesh.visible = false; mesh.frustumCulled = false; mesh.castShadow = mesh.receiveShadow = true;
   scene.add(mesh);
@@ -126,6 +138,8 @@ const bonus = () => S.income(save.levels.coins) * (1 + save.laps), finished = ()
 function renderShop() {
   $('purse').innerHTML = COIN + short(save.coins);
   $('best').textContent = (save.laps ? `Hill ${save.laps + 1}, coins x${save.laps + 1}` : '') + (save.best ? `${save.laps ? ', b' : 'B'}est ${meters(save.best)}` : save.laps ? '' : 'Roll up the world');
+  $('keep').hidden = !blocked;
+  $('keep').textContent = save.best || save.laps ? `Save code ${encodeSave(save)}` : 'Got a save code?';
   $('restart').classList.toggle('glow', finished());
   $('cards').innerHTML = Object.entries(CARDS).map(([key, [color, dark, icon]]) => {
     const level = save.levels[key], cost = S.upgradeCost(key, level), full = level >= S.MAX_LEVEL;
@@ -135,7 +149,6 @@ function renderShop() {
 $('cards').onclick = e => {
   const key = e.target.closest('button')?.dataset.key;
   if (!key || mode !== 'ready' || drag) return;
-  audio.start();
   const level = save.levels[key], cost = S.upgradeCost(key, level);
   if (level >= S.MAX_LEVEL || cost > save.coins) return audio.play('denied');
   save.coins -= cost; save.levels[key]++;
@@ -143,6 +156,7 @@ $('cards').onclick = e => {
   store(); reset();
   burst(new THREE.Vector3(run.ball.x, run.ball.y, run.ball.z), 24, CONFETTI, { speed: 9 });
   if (S.tier(level + 1) > S.tier(level)) flash('say', `${S.UPGRADES[key].tiers[S.tier(level + 1)]}!`, 1300);
+  else if (key === 'core') flash('say', 'Core is bae', 1300);
 };
 // Starting over: a new hill with a coin bonus once this one is finished, or a clean slate at any time.
 function askAgain() {
@@ -167,7 +181,25 @@ $('erase').onclick = () => {
   $('erase').classList.add('sure'); $('erase').textContent = 'Tap again to erase it all';
 };
 $('again').onclick = e => { if (e.target === $('again') || e.target === $('stay')) $('again').close(); };
-$('mute').onclick = () => { save.muted = !save.muted; applyMute(); audio.start(); store(); };
+$('codes').onclick = e => { if (e.target === $('codes') || e.target === $('done')) $('codes').close(); };
+$('keep').onclick = $('showcode').onclick = () => {
+  if (mode !== 'ready' || drag) return;
+  $('again').close();
+  $('codewhy').textContent = blocked ? 'This browser won\'t remember your game. Write this code down, and type it in next time to carry on from here.' : 'Type this code into another phone or browser to carry on from here.';
+  $('copy').textContent = encodeSave(save); $('copynote').textContent = 'Tap the code to copy it';
+  $('typed').value = ''; $('codenote').textContent = 'Loading a code replaces the game you have here.'; $('codenote').classList.remove('bad');
+  $('codes').showModal();
+};
+$('copy').onclick = () => navigator.clipboard.writeText($('copy').textContent).then(() => 'Copied', () => 'This browser won\'t copy, so write it down').then(note => { $('copynote').textContent = note; });
+$('load-code').onsubmit = e => {
+  e.preventDefault();
+  const kept = decodeSave($('typed').value);
+  if (!kept) { $('codenote').textContent = 'That code doesn\'t work. Check it for a typo.'; $('codenote').classList.add('bad'); return audio.play('denied'); }
+  save = { ...fromCode(kept), erased: Date.now() };   // so it beats whatever the cloud has
+  store();
+  writing.then(() => location.reload());
+};
+$('mute').onclick = () => { save.muted = !save.muted; applyMute(); store(); };
 function applyMute() { audio.setMuted(save.muted); $('mute').setAttribute('aria-pressed', save.muted); }
 
 const WHY = {
@@ -183,6 +215,7 @@ function bank() {
   $('far').textContent = meters(run.distance);
   $('record').hidden = !record; $('record').textContent = farther ? 'Farthest yet!' : 'Best haul yet!';
   const rows = [['Distance', short(Math.round(run.distance))], [`${run.picked} thing${run.picked === 1 ? '' : 's'} rolled up`, short(Math.round(run.haul))]];
+  if (run.air.count) rows.push([`${run.air.count} big air${run.air.count === 1 ? '' : 's'}`, short(Math.round(run.air.coins))]);
   if (save.levels.coins) rows.push(['Income', `x${S.income(save.levels.coins)}`]);
   if (save.laps) rows.push([`Hill ${save.laps + 1} bonus`, `x${save.laps + 1}`]);
   if (run.biggest) rows.push(['Biggest catch', run.biggest.item.name]);
@@ -204,7 +237,6 @@ $('next').onclick = () => { const won = run.over === 'win'; audio.play('coin'); 
 // ---------- Input: pull back to launch, then drag left or right to nudge.
 const view = $('view'), keys = {};
 view.onpointerdown = e => {
-  audio.start();
   if (drag || mode !== 'ready' && mode !== 'roll') return;
   view.setPointerCapture(e.pointerId);
   drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
@@ -225,7 +257,7 @@ function launch() {
   if (pull < .15) return;
   placeBall(0); run.launch(pull, aim); setMode('roll'); if (save.runs < 3) flash('say', 'Drag to nudge the ball', 2600); pull = 0;
 }
-addEventListener('keydown', e => { keys[e.key] = true; if (e.key === ' ' && mode === 'ready' && !$('again').open) { audio.start(); pull = 1; launch(); } });
+addEventListener('keydown', e => { keys[e.key] = true; if (e.key === ' ' && mode === 'ready' && !document.querySelector('dialog[open]')) { pull = 1; launch(); } });
 addEventListener('keyup', e => { keys[e.key] = false; });
 
 // ---------- What the physics reports, turned into sights and sounds
@@ -251,13 +283,18 @@ const on = {
   bump({ thing, hard }) { audio.play('bump', { size: clamp(hard / 15, .2, 1) }); shake = Math.min(1, hard / 10); flash('caught', `${thing.item.name} won't budge!`, 1300); },
   shed() { for (const o of stuck.splice(-5)) { const at = o.at.clone().applyQuaternion(spin).add(ballPos), L = S.scaleAt(at.z); run.loose.push({ item: { id: o.id }, r: o.r, x: at.x, y: at.y, z: at.z, yaw: 0, vx: (Math.random() - .5) * 9 * L, vy: 9 * L, vz: (Math.random() - .3) * 9 * L, spin: 5, life: 2 }); } },
   land({ hard }) { audio.play('land', { size: clamp(hard / 18, .2, 1) }); shake = Math.min(.8, hard / 18); burst(new THREE.Vector3(ballPos.x, ballPos.y - run.ball.r, ballPos.z), 18, [0xffffff, 0xeadcc8], { speed: 7, life: .5 }); },
-  air({ pop }) { audio.play('air', { size: clamp(pop / 20, 0, 1) }); if (pop > 11) flash('say', 'Big air!', 900); },
+  air({ pop }) { audio.play('air', { size: clamp(pop / 20, 0, 1) }); },
+  bigair({ hang, coins }) {
+    const pay = Math.round(coins * bonus());
+    flash('say', `Big air! ${hang.toFixed(1)}s${pay ? ` +${short(pay)}` : ''}`, 1400); audio.play('coin'); pulse = Math.min(1, hang * .5);
+    burst(ballPos, Math.min(80, hang * 40), [0xffd23f, 0xffc21a, 0xffffff], { speed: 9, life: 1, vz: run.ball.vz });
+  },
   boing() { audio.play('boing'); pulse = .8; flash('say', 'Boing!', 800); },
   pool({ pool }) {
     const p = S.POOLS[pool], b = run.ball;
-    audio.play(p.wash ? 'splash' : 'splat');
-    if (p.wash) post.wash(); else post.splat(p.color);
-    if (!p.wash) core.material.color.lerp(tint.setHex(p.color), .55); else core.material.color.copy(coreColor);
+    audio.play(p.rinse ? 'splash' : 'splat');
+    if (p.rinse) post.wash(); else post.splat(p.color);
+    if (!p.rinse) core.material.color.lerp(tint.setHex(p.color), .55); else core.material.color.copy(coreColor);
     burst(new THREE.Vector3(b.x, b.y - b.r * .6, b.z), 46, [p.color, p.color, 0xffffff], { speed: 9, size: .22, life: .9, vz: b.vz * .5 });
     flash('say', p.name, 1500);
   },
@@ -270,6 +307,7 @@ function updateRoll(dt) {
   for (let i = 0; i < n && !run.over; i++) run.step(dt / n, steer);
   for (const e of run.events.splice(0)) on[e.type](e);
   const b = run.ball, L = S.scaleAt(b.z), speed = Math.hypot(b.vx, b.vy, b.vz);
+  if (run.hang > S.BIG_AIR) flash('say', `Big air! ${run.hang.toFixed(1)}s`, 700);
   if (speed > .3 * L) spin.premultiply(q.setFromAxisAngle(v3.set(b.vz, 0, -b.vx).normalize(), Math.min(15, speed / b.r) * dt));
   const now = S.zoneAt(b.z);
   if (now > zone) { zone = now; flash('say', S.ZONES[zone].name, 2200); audio.play('zone'); burst(ballPos, 60, CONFETTI, { speed: 12, life: 1.4, vz: b.vz }); }
@@ -348,7 +386,13 @@ function drawThings(dt, L) {
     q.setFromAxisAngle(UP, o.yaw); if (o.wobble > .01) q.multiply(upright.setFromAxisAngle(v3.set(1, 0, 0), Math.sin(time * 26) * .18 * o.wobble));
     // Things you can hold bob eagerly as you come near. Things you can't stand firm.
     const near = o.z - run.ball.z < 16 * L && o.z > run.ball.z && run.holds(o), hop = near ? Math.abs(Math.sin(time * 9 + o.yaw * 5)) * .3 * o.r : 0;
-    draw(o.item.id, m4.compose(v3.set(o.x, o.y + hop, o.z), q, size3.setScalar(Math.max(.001, o.r * pop * (2 - pop)))));
+    const grown = Math.max(.001, pop * (2 - pop));
+    draw(o.item.id, m4.compose(v3.set(o.x, o.y + hop, o.z), q, size3.setScalar(o.r * grown)));
+    if (o.tied && cell.includes(o.tied)) {   // the band stays up while both of its posts do
+      const a = v3.set(o.x, o.y, o.z), across = look.copy(o.tied).sub(a), half = across.length() / 2;
+      a.addScaledVector(across, .5).y += .62 * o.r * grown + hop;
+      draw('strap', m4.compose(a, q.setFromUnitVectors(size3.set(1, 0, 0), across.normalize()), size3.setScalar(half * grown)));
+    }
   }
   for (const o of run.loose) { o.yaw += o.spin * dt; draw(o.item.id, m4.compose(v3.set(o.x, o.y, o.z), q.setFromAxisAngle(v3.set(.7, .5, .5).normalize(), o.yaw), size3.setScalar(o.r * Math.min(1, o.life * 2)))); }
   stuck = stuck.filter(o => o.r > run.ball.r * .1);                 // too small to see any more

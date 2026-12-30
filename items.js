@@ -96,3 +96,5 @@ export const ITEMS = T.trim().split('\n').map(line => {
   const [, id, name, r, foot, dens] = line.match(/^(\S+)\s+(.+?)\s+(\S+)\s+(\S+)\s+(\S+)$/);
   return { id, name, r: +r, foot: +foot, dens: +dens };
 });
+// The posts of a rubber band gate. They always suit the hill around them, so r here is in steps.
+export const POST = { id: 'post', name: 'Band post', r: 1.2, foot: .35, dens: .6 };

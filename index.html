@@ -38,6 +38,7 @@ body.pulling .ready,body:not([data-mode=ready]) .ready,body:not([data-mode=roll]
 #title{top:calc(var(--top) + 62px);text-align:center}
 h1{font-size:clamp(46px,14vw,64px);transform:rotate(-3deg)}
 #best{display:inline-block;margin-top:14px;background:var(--ink);color:#fff;border-radius:99px;padding:5px 16px}
+#keep{display:block;margin:10px auto 0;pointer-events:auto;background:#fff;border-radius:99px;min-height:44px;padding:5px 18px}
 #shop{bottom:var(--low);padding:0 10px;max-width:540px;margin:auto}
 #hint{font-size:25px;text-align:center;margin-bottom:14px;-webkit-text-stroke-width:6px;animation:tug 1.8s ease-in-out infinite}
 @keyframes tug{50%{transform:translateY(8px)}}
@@ -64,6 +65,7 @@ h1{font-size:clamp(46px,14vw,64px);transform:rotate(-3deg)}
 #pay{display:inline-flex;align-items:center;gap:6px;margin-top:4px;background:#fff;border-radius:99px;padding:3px 13px 3px 4px;font:400 20px/1 "Lilita One",sans-serif}
 #pay svg{width:24px;height:24px}
 #say{top:calc(var(--top) + 104px);text-align:center;font-size:30px;opacity:0;transform:scale(.7)}
+[data-mode=ready] #say{top:calc(var(--top) + 232px)}
 #say.on{opacity:1;transform:none}
 #say.huge{font-size:110px;-webkit-text-stroke-width:14px}
 #caught{bottom:calc(var(--low) + 18px);text-align:center;font-size:24px;-webkit-text-stroke-width:5px;opacity:0}
@@ -80,16 +82,23 @@ h1{font-size:clamp(46px,14vw,64px);transform:rotate(-3deg)}
 #next{width:100%;min-height:62px;border-radius:18px;background:#22b573;color:#fff;font:400 29px/1 "Lilita One",sans-serif;box-shadow:0 6px 0 #14814f;display:flex;align-items:center;justify-content:center;gap:10px}
 #next svg{width:34px;height:34px}
 #next:active{transform:translateY(4px);box-shadow:0 2px 0 #14814f}
-#again{border:0;border-radius:26px;padding:24px 20px 14px;width:calc(100% - 32px);max-width:400px;color:var(--ink);text-align:center}
-#again::backdrop{background:#38194f99}
-#again h2{font-size:31px}
-#again p{margin:12px 0 18px;color:#75608a}
-#again button{width:100%;min-height:48px;border-radius:16px;background:none;color:#75608a}
+dialog{border:0;border-radius:26px;padding:24px 20px 14px;width:calc(100% - 32px);max-width:400px;color:var(--ink);text-align:center}
+dialog::backdrop{background:#38194f99}
+dialog h2{font-size:31px}
+dialog p{margin:12px 0 18px;color:#75608a}
+dialog button{width:100%;min-height:48px;border-radius:16px;background:none;color:#75608a}
 #again #newhill{min-height:62px;background:#22b573;color:#fff;font:400 29px/1 "Lilita One",sans-serif;box-shadow:0 6px 0 #14814f;margin-bottom:12px}
-#again #stay{background:#efe8f5;color:var(--ink);margin-bottom:4px}
-#again .sure{background:#c8203f;color:#fff}
+#stay,#done{background:#efe8f5;color:var(--ink);margin-bottom:4px}
+dialog .sure{background:#c8203f;color:#fff}
+#codes #copy{background:var(--ink);color:#fff;font:400 26px/1 "Lilita One",sans-serif;letter-spacing:.04em;min-height:62px}
+#codes #copynote{margin:6px 0 20px}
+#load-code{display:flex;gap:8px}
+#typed{flex:1;font:inherit;color:inherit;text-transform:uppercase;border:3px solid #cbbcd8;border-radius:16px;padding:0 12px;user-select:text;-webkit-user-select:text}
+#load-code button{width:auto;padding:0 20px;background:#22b573;color:#fff}
+#codes #codenote{margin:8px 0 14px}
+#codes #codenote.bad{color:#c8203f}
 [hidden]{display:none!important}
-#load{position:fixed;inset:0;display:grid;place-items:center;background:#8fd6ff;transition:opacity .4s}
+#load{position:fixed;inset:0;pointer-events:none;display:grid;place-items:center;background:#8fd6ff;transition:opacity .4s}
 @media(orientation:landscape) and (max-height:500px){#title,#hint,#cards svg,#cards small{display:none}#cards button{padding:4px}}
 @media(prefers-reduced-motion:reduce){#hint,#restart.glow{animation:none}}
 </style>
@@ -97,13 +106,14 @@ h1{font-size:clamp(46px,14vw,64px);transform:rotate(-3deg)}
 <body data-mode="load">
 <canvas id="view" aria-label="Game view. Drag back and let go to launch, then drag left or right to nudge the ball."></canvas>
 <div id="bar" class="ui ready"><div class="pill" id="purse"></div><span><button id="restart" aria-label="Start over"><svg viewBox="0 0 24 24"><path d="M5 12a7 7 0 1 0 2.500-5.400M7 2.500v4.500h4.500"/></svg></button><button id="mute" aria-pressed="false" aria-label="Mute"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/><path class="on" d="M16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11"/><path class="off" d="m17 9.5 5 5m0-5-5 5"/></svg></button></span></div>
-<div id="title" class="ui ready"><h1>Sling & Cling</h1><div id="best"></div></div>
+<div id="title" class="ui ready"><h1>Sling & Cling</h1><div id="best"></div><button id="keep" hidden></button></div>
 <div id="shop" class="ui ready"><div id="hint" class="big">Pull back and let go</div><div id="cards"></div></div>
 <div id="hud" class="ui roll"><div id="size"><i></i><b></b></div><div id="meters" class="big"></div><div id="pay"><svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="13" fill="#ffc21a" stroke="#d98a00" stroke-width="4"/></svg><b></b></div><div id="trip"><u></u><i></i></div></div>
 <div id="say" class="ui big" role="status"></div>
 <div id="caught" class="ui big"></div>
 <div id="result" class="ui over"><div id="card"><div id="far" class="big"></div><div id="record">New record!</div><dl id="facts"></dl><p id="why"></p><button id="next"></button></div></div>
-<dialog id="again"><h2></h2><p></p><button id="newhill"></button><button id="stay">Keep rolling</button><button id="erase"></button></dialog>
+<dialog id="again"><h2></h2><p></p><button id="newhill"></button><button id="stay">Keep rolling</button><button id="showcode">Save code</button><button id="erase"></button></dialog>
+<dialog id="codes"><h2>Save code</h2><p id="codewhy"></p><button id="copy"></button><p id="copynote" role="status"></p><form id="load-code"><input id="typed" aria-label="Save code" placeholder="Enter a code" autocomplete="off" autocapitalize="characters" spellcheck="false"><button>Load</button></form><p id="codenote" role="status"></p><button id="done">Keep rolling</button></dialog>
 <div id="load"><div class="big" style="font-size:34px">Rolling out the hill</div></div>
 <script type="module" src="main.js"></script>
 </body>

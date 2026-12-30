@@ -42,6 +42,8 @@ const roof = (c,y,r,d) =>
   part(new T.CylinderGeometry(r*1.15,r*1.15,d,3).scale(1,1,.55),c,0,y+r*.29,0,0,-90);
 
 const toys = {
+  post: () => [drum(rose,0,.95,0,.3,1.9,.22), ball(lemon,0,2,0,.42)],
+  strap: () => box(lemon,0,0,0,10,.5,.2),
   button: () => [drum(red,0,0,0,5,1.2,5,12), ring(rose,0,.65,0,4.35,.55,90,0,360,12),
     corners((i,j) => drum(wine,1.3*i,.61,1.3*j,.78,.1,.78,7)),
     pair(i => bar(cream,-1.3,.85,i*1.3,1.3,.85,-i*1.3,.34))
@@ -418,7 +420,7 @@ const toys = {
 
 export function buildModel(id) {
   const positions = [], colors = [];
-  for (const {geo, color} of toys[id]().flat(Infinity)) {
+  for (const {geo, color} of [toys[id]()].flat(Infinity)) {
     const pos = geo.toNonIndexed().attributes.position;
     positions.push(...pos.array);
     const palette = [color].flat().map(hex => new T.Color(hex));

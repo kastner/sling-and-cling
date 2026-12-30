@@ -115,8 +115,6 @@ export function createWorld(scene) {
   const ground = surface => grounds[surface] ||= new THREE.MeshLambertMaterial({ map: groundTexture(surface), flatShading: true });
   const poolMaterial = type => pools[type] ||= new THREE.MeshPhongMaterial({ color: POOLS[type].color, emissive: POOLS[type].color, emissiveIntensity: .25, specular: 0xffffff, shininess: 60, side: THREE.DoubleSide, transparent: true, opacity: .92 });
   const rampMaterial = new THREE.MeshLambertMaterial({ map: chevrons(), side: THREE.DoubleSide });
-  const postMaterial = new THREE.MeshLambertMaterial({ color: 0xff5a7d }), bandMaterial = new THREE.MeshLambertMaterial({ color: 0xffe066 });
-  const post = new THREE.CylinderGeometry(.22, .3, 1.9, 8).translate(0, .95, 0), knob = new THREE.IcosahedronGeometry(.42, 1).translate(0, 2, 0), strap = new THREE.BoxGeometry(1, .3, .12);
 
   const landmark = {
     pool: (f, z0) => new THREE.Mesh(drape(22, 3, (i, j) => {
@@ -124,13 +122,6 @@ export function createWorld(scene) {
       return [f.s + Math.cos(a) * r, f.x + Math.sin(a) * r, .05];
     }, z0), poolMaterial(f.type)),
     ramp: (f, z0) => new THREE.Mesh(drape(6, 8, (i, j) => [f.s + j * .98, f.x + (i / 3 - 1) * (f.r - .5), .05], z0, true), rampMaterial),
-    band: (f, z0) => {
-      const [wx, wz] = place(f.s, f.x), L = scaleAt(wz), group = new THREE.Group();
-      for (const side of [-1, 1]) for (const [g, m] of [[post, postMaterial], [knob, bandMaterial]]) { const mesh = new THREE.Mesh(g, m); mesh.position.x = side * (f.r + .4); mesh.castShadow = true; group.add(mesh); }
-      const band = new THREE.Mesh(strap, bandMaterial); band.scale.x = 2 * f.r + .8; band.position.y = .9; group.add(band);
-      group.scale.setScalar(L); group.position.set(wx, groundAt(wx, wz) - groundAt(0, z0), wz - z0);
-      return group;
-    },
   };
 
   function build(c) {
@@ -138,7 +129,7 @@ export function createWorld(scene) {
     const sheet = new THREE.Mesh(drape(COLUMNS.length - 1, CHUNK, (i, j) => [s0 + j, COLUMNS[i], 0], z0), ground(ZONES[zoneAt(z0)].surface));
     group.add(sheet);
     const i = featureIndex(s0), f = [featureAt(i), featureAt(i + 1)].find(f => f && f.s >= s0 && f.s < s0 + CHUNK);
-    if (f) group.add(landmark[f.kind](f, z0));
+    if (landmark[f?.kind]) group.add(landmark[f.kind](f, z0));
     group.traverse(m => { m.receiveShadow = true; });
     group.position.set(0, groundAt(0, z0), z0);
     group.userData.own = group.children.filter(m => m.isMesh).map(m => m.geometry);

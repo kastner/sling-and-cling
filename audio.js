@@ -64,10 +64,13 @@ let rollLP, rollPK, rollGain;
 let muted = false, voices = 0, lastStretch = -1, lastPick = -1;
 const mState = { level: 0, queasy: 0 };
 let curKey = 60, stepIdx = 0, nextStep = 0;
+let away = false, stuck = 0, lastClock = -1; // see the end of this file
 
 function initGraph() {
   const AC = globalThis.AudioContext || globalThis.webkitAudioContext;
+  ctx?.close().catch(() => {});
   ctx = new AC();
+  voices = stuck = 0; lastStretch = lastPick = lastClock = -1; away = false; // a new context starts its clock again
   master = ctx.createGain();
   master.gain.value = muted ? 0 : 1;
   const comp = ctx.createDynamicsCompressor();
@@ -109,13 +112,12 @@ function initGraph() {
   sil.start();
 
   nextStep = ctx.currentTime + 0.06;
-  setInterval(tickMusic, 40);
-  document.addEventListener('visibilitychange', () => document.hidden ? ctx.suspend() : ctx.resume());
 }
 
 function track(node, end) {
+  const home = ctx;
   voices++;
-  node.onended = () => { voices--; };
+  node.onended = () => { if (home === ctx) voices--; };
   node.stop(end);
 }
 
@@ -207,7 +209,7 @@ const DYNAMIC = {
 };
 
 function tickMusic() {
-  if (muted || ctx.state !== 'running') return;
+  if (!ctx || muted || ctx.state !== 'running') return;
   const now = ctx.currentTime;
   if (nextStep < now - 0.15) nextStep = now + 0.05; // survive hidden tab without note bursts
   const stepDur = 60 / 118 / 2;
@@ -255,16 +257,12 @@ function scheduleStep(idx, t, stepDur) {
 }
 
 export const audio = {
-  start() {
-    if (!ctx) initGraph();
-    if (ctx.state !== 'running') ctx.resume();
-  },
   setMuted(flag) {
     muted = !!flag;
     if (master) master.gain.setTargetAtTime(muted ? 0 : 1, ctx.currentTime, 0.015);
   },
   play(name, { size = 0.5, pitch = 0, gain = 1 } = {}) {
-    if (!ctx || muted) return;
+    if (!ctx || muted || stuck > 1) return;  // sounds sent to a stuck context would all go off at once later
     if (DYNAMIC[name]) DYNAMIC[name](ctx.currentTime, size, pitch, gain);
     else playRecipe(RECIPES[name], ctx.currentTime, gain);
   },
@@ -285,3 +283,24 @@ export const audio = {
     musicLP.frequency.setTargetAtTime(MOOD_TONE[mood] + level * 1400 + queasy * Math.sin(now * 2.4) * 650, now, 0.08);
   },
 };
+
+// Phones take the sound away when you leave the page, and often hand back a context that says it
+// is running but is frozen or silent. So keep asking for it back, and at the first tap after
+// coming back start fresh with a new one. Only the end of a touch counts as a tap.
+const revive = () => ctx.resume().catch(() => {});
+function tapped() {
+  if (!ctx || away || stuck > 1) initGraph();
+  if (ctx.state !== 'running') revive();
+}
+for (const type of ['pointerup', 'touchend', 'mousedown', 'keydown']) addEventListener(type, tapped, true);
+document.addEventListener('visibilitychange', () => {
+  if (!ctx) return;
+  if (document.hidden) { away = true; ctx.suspend().catch(() => {}); } else revive();
+});
+setInterval(tickMusic, 40);
+setInterval(() => {
+  if (!ctx || document.hidden) return;
+  stuck = ctx.currentTime === lastClock ? stuck + 1 : 0;
+  lastClock = ctx.currentTime;
+  if (stuck) revive();
+}, 400);

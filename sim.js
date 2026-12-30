@@ -7,7 +7,7 @@
 //
 // What makes it harder with distance is the square-cube law: weight grows with volume but goo
 // only grips an area, so big things need better goo, and big hills need a denser ball.
-import { ITEMS } from './items.js';
+import { ITEMS, POST } from './items.js';
 
 const L0 = 0.1, GROWTH = 200, G = 40, SLOPE = 0.16, CELL = 3, FEATURE = 42, SQUARE_CUBE = .42;
 export const TRACK = 7;                    // half the track width, in steps
@@ -26,12 +26,12 @@ export const JUMP = 14;                    // the last ramp, past the finish lin
 const PIPE = 4;                            // the banks curve up like a halfpipe of this radius...
 export const LIP = TRACK + 2.4;            // ...and end here
 
-// drag slows, boost pushes, goo multiplies stickiness for a few seconds, queasy bends the view.
+// drag slows, boost pushes, goo multiplies stickiness for a few seconds, queasy bends the view, rinse cleans the lens.
 export const POOLS = {
   jam:      { name: 'Jam! Extra sticky', color: 0x9b145a, drag: .5, goo: 2.5 },
   honey:    { name: 'Honey! Extra sticky', color: 0xf5a50c, drag: .8, goo: 4 },
   mud:      { name: 'Mud! Slow going', color: 0x6b4226, drag: 1.1, goo: 1.5 },
-  water:    { name: 'Splash! Rinsed clean', color: 0x35b6f2, drag: .4, wash: true },
+  water:    { name: 'Splash! Water slide', color: 0x35b6f2, boost: 9, rinse: true },
   paint:    { name: 'Paint! Slippery', color: 0xff4fa3, boost: 5 },
   soda:     { name: 'Soda! Fizzy', color: 0x8f3fe0, boost: 12, queasy: .6 },
   spores:   { name: 'Funky spores', color: 0x9adf3c, queasy: 1 },
@@ -50,7 +50,9 @@ export const tier = level => Math.min(6, Math.floor(level / 4));
 export const upgradeCost = (key, level) => Math.round(UPGRADES[key].cost * 1.5 ** level);
 export const income = level => 1 + .25 * level;
 export const worth = thing => .25 + 5 * thing.r; // coins for rolling something up, before income
-export const payout = (run, times) => Math.round((run.distance + run.haul) * times);
+export const BIG_AIR = .5;                 // seconds off the ground before it counts
+const airPay = (hang, L) => hang * (2 + 45 * L); // coins grow with hang time, and with the hill like everything else
+export const payout = (run, times) => Math.round((run.distance + run.haul + run.air.coins) * times);
 
 export const scaleAt = z => L0 + Math.max(0, z) / GROWTH;
 export const stepsAt = z => z < 0 ? z / L0 : GROWTH * Math.log(scaleAt(z) / L0);
@@ -107,7 +109,7 @@ export const slingSpeed = level => 16 + 2.1 * early(level);
 export function createRun(levels, random = Math.random) {
   const r = startRadius(levels.core), D = density(levels.core), v0 = groundAt(0, 0);
   const ball = { x: 0, y: v0 + r, z: 0, vx: 0, vy: 0, vz: 0, r, volume: volumeOf(r), stuff: volumeOf(r), grounded: true };
-  const run = { ball, items: new Map(), loose: [], events: [], distance: 0, picked: 0, haul: 0, biggest: null, over: null, queasy: 0, sticky: 0, pool: null, bumped: null };
+  const run = { ball, items: new Map(), loose: [], events: [], distance: 0, picked: 0, haul: 0, hang: 0, air: { count: 0, coins: 0 }, biggest: null, over: null, queasy: 0, sticky: 0, pool: null, bumped: null };
   let stall = 0, clock = 0, lastBand = -1;
 
   // Things that suit a world of scale L, chosen by size as a share of L.
@@ -120,10 +122,15 @@ export function createRun(levels, random = Math.random) {
     if (!item) return;
     const [wx, wz] = place(s, x), size = item.r * (.85 + .3 * random()), reach = size * item.foot;
     if (cell.some(o => Math.hypot(o.x - wx, o.z - wz) < o.reach + reach)) return;
-    cell.push({ item, r: size, x: wx, y: groundAt(wx, wz), z: wz, yaw: random() * 6.28, reach, volume: volumeOf(size, item.foot), wobble: 0 });
+    cell.push(thing(item, size, wx, wz, random() * 6.28));
   }
+  const thing = (item, r, x, z, yaw) => ({ item, r, x, y: groundAt(x, z), z, yaw, reach: r * item.foot, volume: volumeOf(r, item.foot), wobble: 0 });
   function fillCell(i) {
-    const s = i * CELL, L = scaleAt(zAt(s)), across = () => (random() * 2 - 1) * TRACK, cell = [];
+    const s = i * CELL, L = scaleAt(zAt(s)), across = () => (random() * 2 - 1) * TRACK, cell = [], f = featureAt(featureIndex(s));
+    if (f?.kind === 'band' && Math.floor(f.s / CELL) === i) { // the posts are things like any other, with a band between them
+      const [a, b] = [-1, 1].map(side => { const [x, z] = place(f.s, f.x + side * (f.r + .4)); return thing(POST, POST.r * scaleAt(z), x, z, 0); });
+      a.tied = b; cell.push(a, b);
+    }
     if (s > 6 && s < END - 8) {
       if (random() < .4) {                 // a tidy row of the same small thing
         const small = ITEMS.filter(o => o.r > .15 * L && o.r < .38 * L), item = small[Math.floor(random() * small.length)];
@@ -145,6 +152,14 @@ export function createRun(levels, random = Math.random) {
     for (const i of run.items.keys()) if (i < at - 6) run.items.delete(i);
   }
 
+  function landed(L) {
+    if (run.hang > BIG_AIR) {
+      const coins = airPay(run.hang, L);
+      run.air.count++; run.air.coins += coins;
+      emit('bigair', { hang: run.hang, coins });
+    }
+    run.hang = 0;
+  }
   const emit = (type, data) => run.events.push({ type, ...data });
   function fling(thing, vx, vy, vz) { run.loose.push({ ...thing, vx, vy, vz, spin: random() * 12 - 6, life: 2.5 }); }
 
@@ -207,6 +222,7 @@ export function createRun(levels, random = Math.random) {
     const floor = groundAt(ball.x, ball.z) + ball.r * (onBank ? Math.hypot(1, sx) : 1); // rest against a steep bank, not in it
     const wasGrounded = ball.grounded;
     ball.grounded = ball.y <= floor + .02 * L;
+    if (ball.grounded) landed(L); else run.hang += dt;
 
     const g = G * L;
     ball.vy -= g * dt;
@@ -223,12 +239,11 @@ export function createRun(levels, random = Math.random) {
         if (!wasGrounded && into < -4 * L) emit('land', { hard: -into / L });
       }
     }
-    const f = featureAt(featureIndex(s)), near = f && Math.abs(across - f.x) < f.r + size * .3;
+    const f = featureAt(featureIndex(s));
     const inPool = ball.grounded && f?.kind === 'pool' && Math.hypot(across - f.x, s - f.s) < f.r + size * .3 ? f.type : null;
     if (inPool && inPool !== run.pool) {
       const p = POOLS[inPool];
       if (p.goo) { run.sticky = 5; run.stickiness = p.goo; }
-      if (p.wash) run.sticky = 0;
       emit('pool', { pool: inPool });
     }
     run.pool = inPool;
@@ -236,7 +251,7 @@ export function createRun(levels, random = Math.random) {
     run.queasy = clamp(run.queasy + dt * (pool.queasy ? 5 * pool.queasy : -.22), 0, Math.max(run.queasy, pool.queasy || 0));
     run.sticky -= dt;
 
-    if (f?.kind === 'band' && near && s > f.s && s < f.s + 3 && lastBand !== f.s && ball.y - ball.r < groundAt(ball.x, ball.z) + 2 * L) {
+    if (f?.kind === 'band' && Math.abs(across - f.x) < f.r && s > f.s && s < f.s + 3 && lastBand !== f.s && ball.y - ball.r < groundAt(ball.x, ball.z) + 2 * L) {
       lastBand = f.s;
       ball.vz += slingSpeed(levels.sling) * .45 * L;
       ball.vy += 4 * L;
@@ -284,7 +299,7 @@ export function createRun(levels, random = Math.random) {
 
     run.distance = Math.max(run.distance, ball.z);
     stall = ball.vz < 1.2 * L ? stall + dt : 0;
-    if (s >= END) run.over = 'win';
+    if (s >= END) { landed(L); run.over = 'win'; }
     else if (stall > 1.2) run.over = clock - run.bumped?.at < 2.5 ? 'bump' : size < .55 ? 'small' : 'slow';
   };
   stock();
