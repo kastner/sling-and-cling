@@ -47,6 +47,8 @@ const RECIPES = {
   buy:     [['n',3600,1600,2.5,'bandpass',.06,.24,0], ['t','sine',1568,1568,.36,.24,.055], ['t','sine',2350,2350,.28,.16,.055], ['t','sine',3136,3136,.22,.11,.055]],
   denied:  [['t','triangle',220,210,.10,.26,0], ['t','triangle',175,162,.14,.28,.10]],
   record:  [['m',[12,16,19,24,28],'triangle',.20,.24,.085,0], ['m',[19,24,28],'sine',.38,.14,.02,.34]],
+  ink:     [['n',700,4200,3,'bandpass',.09,.50,0], ['n',4200,500,3,'bandpass',.13,.50,.09], ['n',600,3600,3,'bandpass',.08,.44,.22], ['t','sawtooth',520,70,.30,.16,.02]],
+  color:   [['n',500,5200,1.2,'bandpass',.42,.24,0], ['m',[12,14,16,19,21,24,28,31],'triangle',.26,.17,.045,.05], ['m',[24,28,31,36],'sine',.42,.10,.07,.30]],
   zone:    [['m',[0,4,7,11],'sine',.72,.13,.02,0], ['m',[12,16,19,21,24,28],'triangle',.24,.18,.075,.08]],
   end:     [['m',[0,-1,-2],'triangle',.24,.28,.26,0], ['n',950,240,1.8,'bandpass',.50,.14,.78]],
   win: [
@@ -60,9 +62,9 @@ const RECIPES = {
 const midi = m => 440 * 2 ** ((m - 69) / 12);
 
 let ctx, master, sfxBus, musicBus, musicLP, vocalIn, noiseBuf;
-let rollLP, rollPK, rollGain;
+let rollLP, rollPK, rollGain, hornHP, hornLP, crackle;
 let muted = false, voices = 0, lastStretch = -1, lastPick = -1;
-const mState = { level: 0, queasy: 0 };
+const mState = { level: 0, queasy: 0, ink: false };
 let curKey = 60, stepIdx = 0, nextStep = 0;
 let away = false, stuck = 0, lastClock = -1; // see the end of this file
 
@@ -76,7 +78,10 @@ function initGraph() {
   const comp = ctx.createDynamicsCompressor();
   comp.threshold.value = -10; comp.knee.value = 12; comp.ratio.value = 6;
   comp.attack.value = 0.004; comp.release.value = 0.12;
-  comp.connect(master).connect(ctx.destination);
+  // Everything passes through the gramophone horn, which is wide open unless there is ink about
+  hornHP = ctx.createBiquadFilter(); hornHP.type = 'highpass'; hornHP.frequency.value = 10;
+  hornLP = ctx.createBiquadFilter(); hornLP.type = 'lowpass'; hornLP.frequency.value = 20000;
+  comp.connect(hornHP).connect(hornLP).connect(master).connect(ctx.destination);
 
   sfxBus = ctx.createGain(); sfxBus.gain.value = 0.85; sfxBus.connect(comp);
   musicBus = ctx.createGain(); musicBus.gain.value = 0.30;
@@ -104,6 +109,15 @@ function initGraph() {
   rollGain = ctx.createGain(); rollGain.gain.value = 0;
   rSrc.connect(rollLP).connect(rollPK).connect(rollGain).connect(comp);
   rSrc.start();
+
+  // The crackle of an old record: a faint hiss with a few pops in it, going round and round
+  const dust = ctx.createBufferSource();
+  dust.buffer = ctx.createBuffer(1, len, ctx.sampleRate); dust.loop = true;
+  const groove = dust.buffer.getChannelData(0);
+  for (let i = 0; i < len; i++) groove[i] = d[i] * .035;
+  for (let i = 0; i < 26; i++) { const at = Math.floor(Math.random() * (len - 200)), loud = .2 + .8 * Math.random() ** 3; for (let k = 0; k < 90; k++) groove[at + k] += d[k] * loud * Math.exp(-k / 16); }
+  crackle = ctx.createGain(); crackle.gain.value = 0;
+  dust.connect(crackle).connect(comp); dust.start();
 
   // iOS silent unlock pulse
   const sil = ctx.createBufferSource();
@@ -214,7 +228,7 @@ function tickMusic() {
   if (nextStep < now - 0.15) nextStep = now + 0.05; // survive hidden tab without note bursts
   const stepDur = 60 / 118 / 2;
   while (nextStep < now + 0.14) {
-    scheduleStep(stepIdx, nextStep, stepDur);
+    (mState.ink ? schedulePiano : scheduleStep)(stepIdx, nextStep, stepDur);
     nextStep += stepDur + mState.queasy * Math.sin(stepIdx * 0.7) * 0.018;
     stepIdx = (stepIdx + 1) & 127;
   }
@@ -256,6 +270,20 @@ function scheduleStep(idx, t, stepDur) {
   }
 }
 
+// In the ink the same tune, at the same place in the bar, goes to a silent movie pianist: striding left
+// hand, melody in ringing octaves on a piano that has not been tuned for years.
+function schedulePiano(idx, t, stepDur) {
+  const [root, ivs] = CHORDS[idx >> 3], beat = idx & 7, wow = 16 * Math.sin(t * 3.4), swing = t + (beat & 1) * stepDur * .16;
+  const key = (note, dur, vol, at) => { for (const [type, off] of [['triangle', -9], ['square', 11]]) tone(type, midi(note), 0, dur, type === 'square' ? vol * .14 : vol * .62, at, musicBus, wow + off); };
+  if (beat & 1) for (const iv of ivs.slice(1, 4)) key(curKey + root % 12 - (root > 6 ? 12 : 0) + (iv === 11 ? 9 : iv), stepDur * .55, .17, swing);
+  else key(curKey - 12 + root + (beat & 2 ? -5 : 0), stepDur * 1.1, .62, t);
+  const note = MEL[idx];
+  if (note) {
+    key(curKey + note[0], stepDur * (.7 + note[1] * .4), .46, swing);
+    key(curKey + 12 + note[0], stepDur * .6, .24, swing + stepDur * .5);  // the octave above answers half a step later
+  } else if (beat & 1) key(curKey + 12 + root % 12 + ivs[(idx >> 1) % 3], stepDur * .4, .16, swing); // and a trill fills the rests
+}
+
 export const audio = {
   setMuted(flag) {
     muted = !!flag;
@@ -275,9 +303,12 @@ export const audio = {
     rollPK.gain.setTargetAtTime(pkG, now, 0.045);
     rollGain.gain.setTargetAtTime(air ? 0 : g * speed * 0.55, now, 0.045); // sits under the music
   },
-  music({ level, mood, queasy }) {
+  music({ level, mood, queasy, ink }) {
     if (!ctx) return;
-    Object.assign(mState, { level, queasy });
+    Object.assign(mState, { level, queasy, ink });
+    hornHP.frequency.setTargetAtTime(ink ? 220 : 10, ctx.currentTime, .07);
+    hornLP.frequency.setTargetAtTime(ink ? 3400 : 20000, ctx.currentTime, .07);
+    crackle.gain.setTargetAtTime(ink ? .55 : 0, ctx.currentTime, .07);
     curKey = KEYS[mood];
     const now = ctx.currentTime;
     musicLP.frequency.setTargetAtTime(MOOD_TONE[mood] + level * 1400 + queasy * Math.sin(now * 2.4) * 650, now, 0.08);

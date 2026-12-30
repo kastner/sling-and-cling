@@ -13,20 +13,21 @@ const L0 = 0.1, GROWTH = 200, G = 40, SLOPE = 0.16, CELL = 3, FEATURE = 42, SQUA
 export const TRACK = 7;                    // half the track width, in steps
 export const ZONE_LENGTH = 264;            // in steps
 export const ZONES = [
-  { name: 'Picnic Peak', surface: 'cloth', pools: ['jam', 'honey', 'soda'] },
-  { name: 'Gnome Garden', surface: 'grass', pools: ['mud', 'spores', 'water'] },
-  { name: 'Main Street', surface: 'street', pools: ['paint', 'water', 'soda'] },
-  { name: 'Moo Meadows', surface: 'field', pools: ['mud', 'honey', 'spores'] },
-  { name: 'Big City', surface: 'city', pools: ['paint', 'slime', 'soda'] },
-  { name: 'Legend Sea', surface: 'sea', pools: ['water', 'slime', 'spores'] },
-  { name: 'Way Up There', surface: 'space', pools: ['stardust', 'slime', 'stardust'] },
+  { name: 'Picnic Peak', surface: 'cloth', pools: ['jam', 'honey', 'soda', 'ink'] },
+  { name: 'Gnome Garden', surface: 'grass', pools: ['mud', 'spores', 'water', 'ink'] },
+  { name: 'Main Street', surface: 'street', pools: ['paint', 'water', 'soda', 'ink'] },
+  { name: 'Moo Meadows', surface: 'field', pools: ['mud', 'honey', 'spores', 'ink'] },
+  { name: 'Big City', surface: 'city', pools: ['paint', 'slime', 'soda', 'ink'] },
+  { name: 'Legend Sea', surface: 'sea', pools: ['water', 'slime', 'spores', 'ink'] },
+  { name: 'Way Up There', surface: 'space', pools: ['stardust', 'slime', 'stardust', 'ink'] },
 ];
 export const END = ZONES.length * ZONE_LENGTH;
 export const JUMP = 14;                    // the last ramp, past the finish line, in steps
 const PIPE = 4;                            // the banks curve up like a halfpipe of this radius...
 export const LIP = TRACK + 2.4;            // ...and end here
 
-// drag slows, boost pushes, goo multiplies stickiness for a few seconds, queasy bends the view, rinse cleans the lens.
+// drag slows, boost pushes, goo multiplies stickiness for a few seconds, queasy bends the view, rinse cleans
+// the lens, ink turns the world into a pen drawing for that many seconds.
 export const POOLS = {
   jam:      { name: 'Jam! Extra sticky', color: 0x9b145a, drag: .5, goo: 2.5 },
   honey:    { name: 'Honey! Extra sticky', color: 0xf5a50c, drag: .8, goo: 4 },
@@ -37,6 +38,7 @@ export const POOLS = {
   spores:   { name: 'Funky spores', color: 0x9adf3c, queasy: 1 },
   slime:    { name: 'Slime! Oh no', color: 0x3ddc6b, drag: .3, goo: 2, queasy: .8 },
   stardust: { name: 'Stardust!', color: 0xffe066, boost: 16 },
+  ink:      { name: 'Ink! Old movie', color: 0x17141f, boost: 4, ink: 7 },
 };
 
 export const UPGRADES = {
@@ -51,6 +53,10 @@ export const upgradeCost = (key, level) => Math.round(UPGRADES[key].cost * 1.5 *
 export const income = level => 1 + .25 * level;
 export const worth = thing => .25 + 5 * thing.r; // coins for rolling something up, before income
 export const BIG_AIR = .5;                 // seconds off the ground before it counts
+// Big airs close together are a combo. Each one adds 1 to what the next pays, everything rolled up in
+// between adds a little more, and also holds the combo open a little longer.
+export const COMBO = 2.5;                  // seconds on the ground before it is lost
+const GRAB = .05, GRAB_TIME = .12;
 const airPay = (hang, L) => hang * (2 + 45 * L); // coins grow with hang time, and with the hill like everything else
 export const payout = (run, times) => Math.round((run.distance + run.haul + run.air.coins) * times);
 
@@ -69,7 +75,7 @@ function makeFeature(i) {
   if (i < 1 || (i + 2) * FEATURE > END) return null; // the home stretch is kept clear
   const pick = hash(i), s = (i + .3 + .3 * hash(i + .1)) * FEATURE;
   const pools = ZONES[Math.floor(s / ZONE_LENGTH)].pools;
-  if (pick < .5) return { kind: 'pool', type: pools[Math.floor(hash(i + .2) * 3)], s, x: (hash(i + .3) - .5) * 7, r: 2.4 + 1.6 * hash(i + .4) };
+  if (pick < .5) return { kind: 'pool', type: pools[Math.floor(hash(i + .2) * pools.length)], s, x: (hash(i + .3) - .5) * 7, r: 2.4 + 1.6 * hash(i + .4) };
   if (pick < .76) return { kind: 'ramp', s, x: (hash(i + .3) - .5) * 6, r: 2.6 };
   return { kind: 'band', s, x: (hash(i + .3) - .5) * 5, r: 2.6 };
 }
@@ -109,7 +115,7 @@ export const slingSpeed = level => 16 + 2.1 * early(level);
 export function createRun(levels, random = Math.random) {
   const r = startRadius(levels.core), D = density(levels.core), v0 = groundAt(0, 0);
   const ball = { x: 0, y: v0 + r, z: 0, vx: 0, vy: 0, vz: 0, r, volume: volumeOf(r), stuff: volumeOf(r), grounded: true };
-  const run = { ball, items: new Map(), loose: [], events: [], distance: 0, picked: 0, haul: 0, hang: 0, air: { count: 0, coins: 0 }, biggest: null, over: null, queasy: 0, sticky: 0, pool: null, bumped: null };
+  const run = { ball, items: new Map(), loose: [], events: [], distance: 0, picked: 0, haul: 0, hang: 0, air: { count: 0, coins: 0, longest: 0, best: 0, chain: 0, grabs: 0, left: 0 }, biggest: null, over: null, queasy: 0, ink: 0, sticky: 0, pool: null, bumped: null };
   let stall = 0, clock = 0, lastBand = -1;
 
   // Things that suit a world of scale L, chosen by size as a share of L.
@@ -152,11 +158,13 @@ export function createRun(levels, random = Math.random) {
     for (const i of run.items.keys()) if (i < at - 6) run.items.delete(i);
   }
 
+  run.nextAir = () => 1 + run.air.chain + run.air.grabs * GRAB; // what the next big air is multiplied by
   function landed(L) {
     if (run.hang > BIG_AIR) {
-      const coins = airPay(run.hang, L);
-      run.air.count++; run.air.coins += coins;
-      emit('bigair', { hang: run.hang, coins });
+      const { air, hang } = run, times = run.nextAir(), coins = airPay(hang, L) * times;
+      air.count++; air.coins += coins; air.chain++; air.left = COMBO;
+      air.longest = Math.max(air.longest, hang); air.best = Math.max(air.best, times);
+      emit('bigair', { hang, coins, times });
     }
     run.hang = 0;
   }
@@ -179,6 +187,7 @@ export function createRun(levels, random = Math.random) {
       ball.r = Math.cbrt(ball.volume / 4.19);
       cell.splice(k, 1);
       run.picked++; run.haul += worth(o);
+      if (run.air.left > 0) { run.air.grabs++; run.air.left = Math.min(COMBO, run.air.left + GRAB_TIME); }
       if (!run.biggest || o.r > run.biggest.r) run.biggest = o;
       emit('stick', { thing: o, share: o.r / ball.r });
       return;
@@ -222,7 +231,11 @@ export function createRun(levels, random = Math.random) {
     const floor = groundAt(ball.x, ball.z) + ball.r * (onBank ? Math.hypot(1, sx) : 1); // rest against a steep bank, not in it
     const wasGrounded = ball.grounded;
     ball.grounded = ball.y <= floor + .02 * L;
-    if (ball.grounded) landed(L); else run.hang += dt;
+    if (ball.grounded) {
+      landed(L);
+      run.air.left -= dt;
+      if (run.air.left <= 0) run.air.chain = run.air.grabs = 0;
+    } else run.hang += dt;
 
     const g = G * L;
     ball.vy -= g * dt;
@@ -244,6 +257,7 @@ export function createRun(levels, random = Math.random) {
     if (inPool && inPool !== run.pool) {
       const p = POOLS[inPool];
       if (p.goo) { run.sticky = 5; run.stickiness = p.goo; }
+      if (p.ink) run.ink = p.ink;
       emit('pool', { pool: inPool });
     }
     run.pool = inPool;

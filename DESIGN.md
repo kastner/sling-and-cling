@@ -3,7 +3,9 @@
 A phone game (portrait, touch). Pull back a slingshot, fling a sticky ball down an endless hill,
 steer by dragging, and roll things up Katamari-style. Mass and size grow as you go. A nudge turns the
 ball but never changes its speed. Distance pays coins, and so does everything rolled up, by size; coins buy Slingshot, Goo (stickiness), Core (density) and Coins (income) upgrades.
-Time off the ground pays too, by hang time. The posts of a rubber band gate roll up or bounce like anything else.
+Time off the ground pays too, by hang time. Big airs close together are a combo that pays more each time, and
+rolling things up in between feeds it. The longest air is kept as a record.
+An ink puddle turns the picture into a pen drawing and the music into a silent movie piano for a few seconds. The posts of a rubber band gate roll up or bounce like anything else.
 The banks are a halfpipe: outward speed turns into height at the lip and comes back on the way down.
 Things get bigger the farther you go, from buttons to moons. The hill ends at a finish line, and the ball
 flies off the last ramp to become a star. Runs end when momentum does.

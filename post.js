@@ -15,6 +15,7 @@ uniform sampler2D tScene;
 uniform vec2 uRes;
 uniform float uTime;
 uniform vec4 uFx; // queasy, speed, pulse, wash
+uniform vec3 uInk; // how much of the page is drawn, a number that changes when the pen redraws it, and exposure
 uniform int uSplatCount;
 uniform vec4 uSplatA[${MAX_SPLATS}]; // x, y, size, age (0..1)
 uniform vec4 uSplatB[${MAX_SPLATS}]; // linear r, g, b, seed
@@ -30,6 +31,22 @@ vec3 hueRotate(vec3 c, float a) {
   const vec3 k = vec3(0.57735027);
   float cs = cos(a), sn = sin(a);
   return max(c * cs + cross(k, c) * sn + k * dot(k, c) * (1.0 - cs), 0.0);
+}
+
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7)) + uInk.y) * 43758.5453); }
+float noise(vec2 p) {
+  vec2 i = floor(p), f = fract(p); f *= f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + 1.0), f.x), f.y);
+}
+float tone(vec2 uv) { return sqrt(min(1.0, dot(texture2D(tScene, clamp(uv, 0.001, 0.999)).rgb, vec3(0.30, 0.59, 0.11)))); }
+// One set of pen strokes: how much ink is at p. Strokes wobble, and swell as the tone gets darker than the limit.
+float strokes(vec2 p, float angle, float limit, float t) {
+  if (t > limit) return 0.0;
+  float c = cos(angle), s = sin(angle), dark = min((limit - t) * 5.0, 1.0);
+  p = vec2(c * p.x - s * p.y, s * p.x + c * p.y);
+  float line = abs(fract(p.y + 0.35 * noise(p * vec2(0.16, 0.7) + angle)) - 0.5);
+  float width = dark * (0.17 + 0.14 * noise(p * vec2(0.4, 1.0)));
+  return 1.0 - smoothstep(width - 0.10, width + 0.10, line + 0.10 * (1.0 - dark));
 }
 
 void main() {
@@ -144,6 +161,23 @@ void main() {
     col = mix(rim, body, clamp(gThin * (0.52 + 0.42 * smoothstep(0.08, 0.58, thick)), 0.0, 0.94));
     col += (vec3(spec) + mix(gc, vec3(1.0), 0.72) * pow(1.0 - gN.z, 2.2) * 0.28) * gThin * smoothstep(0.0, 0.28, gThick);
   }
+  // Ink: the finished picture redrawn as a pen drawing, soaking out from the middle of the page
+  if (uInk.x > 0.001) {
+    vec2 page = (vUv - 0.5) * vec2(asp, 1.0);
+    float reach = length(page) + 0.10 * (noise(page * 9.0) - 0.5) + 0.05 * (noise(page * 34.0) - 0.5);
+    float drawn = 1.0 - smoothstep(-0.012, 0.012, reach - uInk.x * 0.80);
+    if (drawn > 0.0) {
+      vec2 px = 1.3 * vec2(1.0 / asp, 1.0) / 844.0, p = page * 150.0;
+      float t = sqrt(min(1.0, dot(col, vec3(0.30, 0.59, 0.11)))) * uInk.z;
+      float edge = length(vec2(tone(ruv + vec2(px.x, 0.0)) - tone(ruv - vec2(px.x, 0.0)), tone(ruv + vec2(0.0, px.y)) - tone(ruv - vec2(0.0, px.y))));
+      float ink = max(strokes(p, 0.80, 0.78, t), strokes(p, -0.72, 0.60, t));
+      ink = max(ink, max(strokes(p * 1.1, 0.05, 0.44, t), strokes(p * 1.2, 1.52, 0.30, t)));
+      ink = max(ink, smoothstep(0.05, 0.14, edge * uInk.z));
+      vec3 paper = vec3(0.90 + 0.05 * noise(p * 1.7));
+      col = mix(col, mix(paper, vec3(0.012), ink), drawn);
+    }
+    col *= 1.0 - 0.85 * smoothstep(0.016, 0.007, abs(reach - uInk.x * 0.80)) * step(uInk.x, 0.999); // a wet black rim as it spreads
+  }
   gl_FragColor = vec4(col, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -159,7 +193,7 @@ export function createPost(renderer) {
   const uniforms = {
     tScene: { value: rt.texture }, uRes: { value: new THREE.Vector2(1, 1) },
     uTime: { value: 0 }, uFx: { value: new THREE.Vector4(0, 0, 0, 0) },
-    uSplatCount: { value: 0 }, uSplatA: { value: uSplatA }, uSplatB: { value: uSplatB },
+    uInk: { value: new THREE.Vector3(0, 0, 1) }, uSplatCount: { value: 0 }, uSplatA: { value: uSplatA }, uSplatB: { value: uSplatB },
   };
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
     vertexShader: VERT, fragmentShader: FRAG, uniforms, depthTest: false, depthWrite: false,
@@ -189,8 +223,9 @@ export function createPost(renderer) {
     }
   }
   function wash() { uniforms.uFx.value.w = 1; }
-  function update(dt, { queasy, speed, pulse }) {
+  function update(dt, { queasy, speed, pulse, ink, redraw, exposure }) {
     uniforms.uTime.value += dt;
+    uniforms.uInk.value.set(ink, redraw, exposure);
     const fx = uniforms.uFx.value, washing = fx.w > 0;
     fx.set(queasy, speed, pulse, Math.max(0, fx.w - dt * 1.15));
     for (let i = splats.length - 1; i >= 0; i--) {
