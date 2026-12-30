@@ -4,6 +4,7 @@ import { ITEMS } from './items.js';
 import { buildModel } from './models.js';
 import { createWorld } from './world.js';
 import { createSling } from './sling.js';
+import { GATES, createFinish } from './finish.js';
 import { createPost } from './post.js';
 import { audio } from './audio.js';
 
@@ -38,7 +39,7 @@ function adopt() {
 const renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: false, powerPreference: 'high-performance' });
 renderer.shadowMap.enabled = true;
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(62, 1, .1, 100);
-const post = createPost(renderer), world = createWorld(scene), sling = createSling(scene);
+const post = createPost(renderer), world = createWorld(scene), sling = createSling(scene), finish = createFinish(scene);
 const sun = new THREE.DirectionalLight(0xffffff, 2.6), ambient = new THREE.HemisphereLight(0xffffff, 0xd9b8e8, 1.7);
 sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); sun.shadow.bias = -.0008;
 scene.add(sun, sun.target, ambient);
@@ -86,7 +87,7 @@ function burst(at, n, colors, { speed = 5, size = .16, life = .8, spread = .4, v
 }
 
 // ---------- Game state
-let mode = 'load', run, stuck, time = 0, pull = 0, aim = 0, drag = null, steer = 0, zone = 0, combo = 0, comboEnd = 0, shake = 0, lift = 0, winning = 0, pulse = 0;
+let mode = 'load', run, stuck, time = 0, pull = 0, aim = 0, drag = null, steer = 0, zone = 0, combo = 0, comboEnd = 0, shake = 0, lift = 0, winning = 0, gate = 0, pulse = 0;
 const spin = new THREE.Quaternion(), camOffset = new THREE.Vector3(), look = new THREE.Vector3(), ballPos = new THREE.Vector3();
 const seeded = seed => () => { seed = seed + 0x6d2b79f5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 
@@ -95,7 +96,7 @@ function reset() {
   if (found) adopt();
   drag = null; hush();
   run = S.createRun(save.levels, seeded(save.runs * 7919 + 1));
-  stuck = []; bits.length = 0; spin.identity(); pull = aim = steer = combo = zone = lift = winning = 0; camOffset.set(0, 0, 0);
+  stuck = []; bits.length = 0; spin.identity(); pull = aim = steer = combo = zone = lift = winning = gate = 0; core.visible = true; camOffset.set(0, 0, 0);
   core.material.color.copy(coreColor.setHex(CORE[S.tier(save.levels.core)])); core.material.emissiveIntensity = 0; sling.setColors(SLING[S.tier(save.levels.sling)]);
   if (save.best) { const z = save.best, x = S.place(S.stepsAt(z), -5)[0]; flag.position.set(x, S.groundAt(x, z), z); flag.scale.setScalar(S.scaleAt(z)); }
   flag.visible = !!save.best;
@@ -107,7 +108,7 @@ const meters = m => m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(m < 
 const girth = r => r < .5 ? `${Math.round(r * 200)} cm` : r < 500 ? `${(r * 2).toFixed(r < 5 ? 1 : 0)} m` : `${(r / 500).toFixed(1)} km`;
 const short = n => n < 1e4 ? String(n) : n < 999500 ? `${(n / 1000).toFixed(n < 99950 ? 1 : 0)}k` : `${(n / 1e6).toFixed(1)}M`;
 const timers = {};
-function flash(id, text, ms) { $(id).textContent = text; $(id).classList.add('on'); clearTimeout(timers[id]); timers[id] = setTimeout(() => $(id).classList.remove('on'), ms); }
+function flash(id, text, ms) { $(id).textContent = text; $(id).classList.toggle('huge', text.length < 2); $(id).classList.add('on'); clearTimeout(timers[id]); timers[id] = setTimeout(() => $(id).classList.remove('on'), ms); }
 
 function hush() { $('say').classList.remove('on'); $('caught').classList.remove('on'); }
 
@@ -145,7 +146,7 @@ const WHY = {
   bump: () => `${run.bumped.name} stopped you. More Goo picks it up, a denser Core plows through.`,
   small: () => 'The world outgrew your ball. Roll up more on the way down, or buy Goo.',
   slow: () => 'Out of momentum. A denser Core or a better Slingshot keeps you moving.',
-  win: () => 'Your ball got so big it floated off and became a star.',
+  win: () => 'Your ball flew off the end of the hill and became a star.',
 };
 let record = false;
 function bank() {
@@ -221,6 +222,7 @@ const on = {
   bump({ thing, hard }) { audio.play('bump', { size: clamp(hard / 15, .2, 1) }); shake = Math.min(1, hard / 10); flash('caught', `${thing.item.name} won't budge!`, 1300); },
   shed() { for (const o of stuck.splice(-5)) { const at = o.at.clone().applyQuaternion(spin).add(ballPos), L = S.scaleAt(at.z); run.loose.push({ item: { id: o.id }, r: o.r, x: at.x, y: at.y, z: at.z, yaw: 0, vx: (Math.random() - .5) * 9 * L, vy: 9 * L, vz: (Math.random() - .3) * 9 * L, spin: 5, life: 2 }); } },
   land({ hard }) { audio.play('land', { size: clamp(hard / 18, .2, 1) }); shake = Math.min(.8, hard / 18); burst(new THREE.Vector3(ballPos.x, ballPos.y - run.ball.r, ballPos.z), 18, [0xffffff, 0xeadcc8], { speed: 7, life: .5 }); },
+  air({ pop }) { audio.play('air', { size: clamp(pop / 20, 0, 1) }); if (pop > 11) flash('say', 'Big air!', 900); },
   boing() { audio.play('boing'); pulse = .8; flash('say', 'Boing!', 800); },
   pool({ pool }) {
     const p = S.POOLS[pool], b = run.ball;
@@ -232,7 +234,7 @@ const on = {
   },
 };
 
-const tripShare = z => `${clamp(S.stepsAt(z) / (S.ZONES.length * S.ZONE_LENGTH), 0, 1) * 100}%`;
+const tripShare = z => `${clamp(S.stepsAt(z) / S.END, 0, 1) * 100}%`;
 function updateRoll(dt) {
   if (keys.ArrowLeft || keys.a) steer = 1; else if (keys.ArrowRight || keys.d) steer = -1; else if (!drag) steer = 0;
   const n = Math.ceil(dt * 120);
@@ -242,25 +244,46 @@ function updateRoll(dt) {
   if (speed > .3 * L) spin.premultiply(q.setFromAxisAngle(v3.set(b.vz, 0, -b.vx).normalize(), Math.min(15, speed / b.r) * dt));
   const now = S.zoneAt(b.z);
   if (now > zone) { zone = now; flash('say', S.ZONES[zone].name, 2200); audio.play('zone'); burst(ballPos, 60, CONFETTI, { speed: 12, life: 1.4, vz: b.vz }); }
+  if (GATES[gate]?.togo >= S.END - S.stepsAt(b.z)) {
+    const { label, color } = GATES[gate++];
+    flash('say', label, 1100); audio.play('gate', { pitch: gate }); pulse = .5;
+    burst(ballPos, 50, [color, 0xffffff, 0xffd23f], { speed: 12, life: 1.2, vz: b.vz });
+  }
   if (b.grounded && speed > 6 * L && Math.random() < dt * 40) burst(new THREE.Vector3(b.x, b.y - b.r * .9, b.z), 1, [run.pool ? S.POOLS[run.pool].color : 0xfff4e0], { speed: 2.5, size: .2, life: .5 });
   audio.roll({ speed: clamp(speed / L / 30, 0, 1), size: clamp(S.stepsAt(b.z) / 1800, 0, 1), surface: S.ZONES[zone].surface, air: !b.grounded });
   $('meters').textContent = meters(run.distance);
   $('size').lastChild.textContent = girth(b.r); $('pay').lastChild.textContent = short(S.payout(run, save.levels.coins));
   $('trip').lastChild.style.bottom = tripShare(b.z);
   if (run.over) bank();
-  if (run.over === 'win') { setMode('win'); audio.play('win'); audio.roll({ speed: 0, size: 1, surface: 'space', air: true }); flash('say', 'A star is born!', 4200); }
+  if (run.over === 'win') { setMode('win'); audio.roll({ speed: 0, size: 1, surface: 'space', air: true }); }
   else if (run.over) showResult();
 }
 
-// The finale: the ball floats up off the end of the hill, shining.
+// The finale: up the last ramp and off the end of the hill, into the big star frame. winning counts
+// the flight from 0 to 1, then the star's moment.
+const takeoff = new THREE.Vector3();
 function updateWin(dt) {
-  winning += dt;
-  const b = run.ball, L = S.scaleAt(b.z);
-  b.y += (4 + winning * 14) * L * dt; b.z += 12 * L * dt;
-  spin.premultiply(q.setFromAxisAngle(UP, dt * 5));
-  core.material.emissive.setHex(0xffe45c); core.material.emissiveIntensity = winning / 3;
-  if (Math.random() < dt * 60) burst(ballPos, 3, [0xffffff, 0xffe45c, 0xffb3f0], { speed: 14, life: 1.5, spread: b.r / L });
-  if (winning > 4.5) showResult();
+  const b = run.ball, L = S.scaleAt(b.z), s = S.stepsAt(b.z), before = winning;
+  if (!before) takeoff.copy(b);
+  spin.premultiply(q.setFromAxisAngle(v3.set(1, 0, 0), dt * 12));
+  if (s < S.END + S.JUMP - .5) {
+    b.vz = clamp(b.vz, 16 * L, 30 * L); b.vx = 0; b.z += b.vz * dt;
+    b.x = damp(b.x, S.place(s, 0)[0], 5, dt); b.y = S.groundAt(b.x, b.z) + b.r;
+    return;
+  }
+  winning += dt / 2;
+  if (!before) audio.play('launch');
+  if (winning < 1) {
+    b.x = takeoff.x + (finish.star.x - takeoff.x) * winning; b.z = takeoff.z + (finish.star.z - takeoff.z) * winning;
+    b.y = takeoff.y + (finish.star.y - takeoff.y) * Math.sin(winning * Math.PI / 2);
+    core.material.emissive.setHex(0xffe45c); core.material.emissiveIntensity = winning;
+    if (Math.random() < dt * 60) burst(ballPos, 3, [0xffffff, 0xffe45c, 0xffb3f0], { speed: 6, life: 1, spread: b.r / L });
+  } else if (before < 1) {
+    core.visible = false; stuck = [];
+    audio.play('win'); flash('say', 'A star is born!', 3000); pulse = 1; shake = .6;
+    burst(ballPos, 200, CONFETTI, { speed: 26, size: .4, life: 2.4, spread: 3 });
+  }
+  if (winning > 2.4) showResult();
 }
 
 function placeBall(dt) {
@@ -319,7 +342,7 @@ function drawThings(dt, L) {
 
 function moveCamera(dt, L) {
   const b = run.ball, speed = Math.hypot(b.vx, b.vz) / L, rolling = mode !== 'ready';
-  const far = 5.2 * L + 4.2 * b.r + (rolling ? 0 : .3 - pull * .12), heading = rolling ? clamp(Math.atan2(b.vx, b.vz + L) * .45, -.5, .5) : aim; // aiming looks straight down the shot
+  const far = winning ? (14 + 12 * Math.min(1, winning)) * L : 5.2 * L + 4.2 * b.r + (rolling ? 0 : .3 - pull * .12), heading = run.over === 'win' ? Math.atan2(finish.star.x - takeoff.x, finish.star.z - takeoff.z) : rolling ? clamp(Math.atan2(b.vx, b.vz + L) * .45, -.5, .5) : aim; // aiming looks straight down the shot
   v3.set(-Math.sin(heading) * far, far * (rolling ? .5 : .55 - pull * .06), -Math.cos(heading) * far);
   if (camOffset.lengthSq()) camOffset.lerp(v3, 1 - Math.exp(-(rolling ? 4 : 14) * dt)); else camOffset.copy(v3);
   camera.position.copy(ballPos).add(camOffset);
@@ -352,7 +375,7 @@ function frame(dt) {
   if (time % .12 < dt) $('size').firstChild.style.transform = '';
   const L = placeBall(dt), b = run.ball, speed = mode === 'roll' ? Math.hypot(b.vx, b.vz) / L : 0;
   drawThings(dt, L); moveCamera(dt, L);
-  sun.color.copy(world.update(b.z, camera, time));
+  sun.color.copy(world.update(b.z, camera, time)); finish.update(b.z, camera, time, winning);
   pulse = damp(pulse, 0, 7, dt);
   const queasy = run.queasy * (calm ? .2 : 1);
   post.update(dt, { queasy, speed: calm ? 0 : clamp((speed - 16) / 34, 0, 1), pulse });

@@ -21,7 +21,10 @@ export const ZONES = [
   { name: 'Legend Sea', surface: 'sea', pools: ['water', 'slime', 'spores'] },
   { name: 'Way Up There', surface: 'space', pools: ['stardust', 'slime', 'stardust'] },
 ];
-const END = ZONES.length * ZONE_LENGTH;
+export const END = ZONES.length * ZONE_LENGTH;
+export const JUMP = 14;                    // the last ramp, past the finish line, in steps
+const PIPE = 4;                            // the banks curve up like a halfpipe of this radius...
+export const LIP = TRACK + 2.4;            // ...and end here
 
 // drag slows, boost pushes, goo multiplies stickiness for a few seconds, queasy bends the view.
 export const POOLS = {
@@ -37,14 +40,14 @@ export const POOLS = {
 };
 
 export const UPGRADES = {
-  sling: { name: 'Slingshot', cost: 8, tiers: ['Hair tie', 'Rubber band', 'Bungee cord', 'Inner tube', 'Trampoline', 'Suspension cable', 'Rainbow'] },
-  goo:   { name: 'Goo', cost: 8, tiers: ['Spit', 'Jam', 'Bubblegum', 'Pine sap', 'Hot tar', 'Superglue', 'Gecko magic'] },
-  core:  { name: 'Core', cost: 10, tiers: ['Yarn', 'Rubber', 'Clay', 'Granite', 'Iron', 'Lead', 'Star stuff'] },
-  coins: { name: 'Income', cost: 12, tiers: ['Lemonade stand', 'Paper route', 'Yard sale', 'Food truck', 'Boutique', 'Casino', 'Royal mint'] },
+  sling: { name: 'Slingshot', cost: 5, tiers: ['Hair tie', 'Rubber band', 'Bungee cord', 'Inner tube', 'Trampoline', 'Suspension cable', 'Rainbow'] },
+  goo:   { name: 'Goo', cost: 5, tiers: ['Spit', 'Jam', 'Bubblegum', 'Pine sap', 'Hot tar', 'Superglue', 'Gecko magic'] },
+  core:  { name: 'Core', cost: 6, tiers: ['Yarn', 'Rubber', 'Clay', 'Granite', 'Iron', 'Lead', 'Star stuff'] },
+  coins: { name: 'Income', cost: 7, tiers: ['Lemonade stand', 'Paper route', 'Yard sale', 'Food truck', 'Boutique', 'Casino', 'Royal mint'] },
 };
 export const MAX_LEVEL = 28;
 export const tier = level => Math.min(6, Math.floor(level / 4));
-export const upgradeCost = (key, level) => Math.round(UPGRADES[key].cost * 1.4 ** level);
+export const upgradeCost = (key, level) => Math.round(UPGRADES[key].cost * 1.5 ** level);
 export const income = level => 1 + .25 * level;
 export const worth = thing => .25 + 5 * thing.r; // coins for rolling something up, before income
 export const payout = (run, level) => Math.round((run.distance + run.haul) * income(level));
@@ -59,7 +62,7 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 // One landmark every FEATURE steps: a pool, a ramp or a rubber band gate.
 function makeFeature(i) {
-  if (i < 1 || (i + 1) * FEATURE > END) return null;
+  if (i < 1 || (i + 2) * FEATURE > END) return null; // the home stretch is kept clear
   const pick = hash(i), s = (i + .3 + .3 * hash(i + .1)) * FEATURE;
   const pools = ZONES[Math.floor(s / ZONE_LENGTH)].pools;
   if (pick < .5) return { kind: 'pool', type: pools[Math.floor(hash(i + .2) * 3)], s, x: (hash(i + .3) - .5) * 7, r: 2.4 + 1.6 * hash(i + .4) };
@@ -74,10 +77,11 @@ const RAMP_LENGTH = 8;
 export const centerAt = s => clamp(s / 60, 0, 1) * (7 * Math.sin(s * .037) + 3 * Math.sin(s * .083 + 1));
 // Ground height in steps, before the overall slope. x is steps from the track's center line.
 function relief(s, x) {
-  const f = featureAt(featureIndex(s)), wall = clamp(Math.abs(x) - TRACK + 1, 0, 4);
-  let h = clamp(s / 130, 0, 1) * (.42 + s / 2400) * (1.3 * Math.sin(s * .105) + .6 * Math.sin(s * .19 + 2)) + .13 * wall * wall;
+  const f = featureAt(featureIndex(s)), wall = clamp(Math.abs(x), TRACK - 1, LIP) - TRACK + 1;
+  let h = clamp(s / 130, 0, 1) * (.42 + s / 2400) * (1.3 * Math.sin(s * .105) + .6 * Math.sin(s * .19 + 2)) + PIPE - Math.sqrt(PIPE * PIPE - wall * wall);
   if (f?.kind === 'ramp' && s > f.s && s < f.s + RAMP_LENGTH)
     h += 1.1 * ((s - f.s) / RAMP_LENGTH) ** 2 * clamp((f.r - Math.abs(x - f.x)) * 2, 0, 1);
+  if (s > END) h += s < END + JUMP ? 4 * ((s - END) / JUMP) ** 2 : -60; // then the hill drops away
   return h;
 }
 export function groundAt(x, z) {
@@ -89,10 +93,12 @@ export const place = (s, x) => { const z = zAt(s); return [(x + centerAt(s)) * s
 
 const heaviness = L => (L / L0) ** SQUARE_CUBE;
 const volumeOf = (r, foot = 1) => 4.19 * r ** 3 * foot * foot;
-export const goo = level => .13 * 1.165 ** level;
-export const density = level => 1.13 ** level;
-export const startRadius = level => L0 * (.68 + .017 * level);
-export const slingSpeed = level => 16 + 2.1 * level;
+// The first few levels count for more, so the early runs get longer fast. It evens out by the last level.
+const early = level => level + 3 * (1 - .6 ** level - level / MAX_LEVEL);
+export const goo = level => .13 * 1.165 ** early(level);
+export const density = level => 1.13 ** early(level);
+export const startRadius = level => L0 * (.68 + .017 * early(level));
+export const slingSpeed = level => 16 + 2.1 * early(level);
 
 export function createRun(levels, random = Math.random) {
   const r = startRadius(levels.core), D = density(levels.core), v0 = groundAt(0, 0);
@@ -114,17 +120,18 @@ export function createRun(levels, random = Math.random) {
   }
   function fillCell(i) {
     const s = i * CELL, L = scaleAt(zAt(s)), across = () => (random() * 2 - 1) * TRACK, cell = [];
-    if (s > 6 && s < END) {
-      if (random() < .3) {                 // a tidy row of the same small thing
+    if (s > 6 && s < END - 8) {
+      if (random() < .4) {                 // a tidy row of the same small thing
         const small = ITEMS.filter(o => o.r > .15 * L && o.r < .38 * L), item = small[Math.floor(random() * small.length)];
-        const x = across() * .8, lean = random() - .5;
-        for (let k = 0; k < 5; k++) spawn(cell, item, s + k * .9, x + k * lean);
+        const x = across() * .8, lean = random() - .5, side = Math.sign(x);
+        if (random() < .35) for (let k = 0; k < 5; k++) spawn(cell, item, s + k * 1.6, side * (TRACK + 1.7 * Math.sin(k / 4 * Math.PI))); // up a bank and down again
+        else for (let k = 0; k < 5; k++) spawn(cell, item, s + k * .9, x + k * lean);
       }
       for (let k = 0; k < 2; k++) spawn(cell, choose(L), s + random() * CELL, across());
     }
-    if (random() < .45) {                  // scenery beyond the banks, from the next areas along
+    if (s < END && random() < .45) {                  // scenery beyond the banks, from the next areas along
       const big = ITEMS.filter(o => o.r > 1.4 * L && o.r < 6 * L), item = big[Math.floor(random() * big.length)];
-      if (item) spawn(cell, item, s, (random() < .5 ? -1 : 1) * (TRACK + 4 + item.r / L + random() * 8));
+      if (item) spawn(cell, item, s, (random() < .5 ? -1 : 1) * (TRACK + 5 + item.r / L + random() * 8));
     }
     return cell;
   }
@@ -188,11 +195,12 @@ export function createRun(levels, random = Math.random) {
   run.step = (dt, steer) => {
     clock += dt;
     const L = scaleAt(ball.z), s = stepsAt(ball.z), across = ball.x / L - centerAt(s), size = ball.r / L;
-    const e = .1 * L, floor = groundAt(ball.x, ball.z) + ball.r;
+    const e = .1 * L, onBank = Math.abs(across) > TRACK - 1;
     // Slope under the ball, from a small footprint so tiny ridges do not jolt a big ball.
     const sx = (groundAt(ball.x + e, ball.z) - groundAt(ball.x - e, ball.z)) / (2 * e);
     const sz = (groundAt(ball.x, ball.z + e) - groundAt(ball.x, ball.z - e)) / (2 * e);
     const up = 1 / Math.hypot(sx, 1, sz), nx = -sx * up, nz = -sz * up;
+    const floor = groundAt(ball.x, ball.z) + ball.r * (onBank ? Math.hypot(1, sx) : 1); // rest against a steep bank, not in it
     const wasGrounded = ball.grounded;
     ball.grounded = ball.y <= floor + .02 * L;
 
@@ -202,8 +210,12 @@ export function createRun(levels, random = Math.random) {
       ball.y = floor;
       const into = ball.vx * nx + ball.vy * up + ball.vz * nz;
       if (into < 0) {
-        const bounce = into < -6 * L ? 1.25 : 1;
+        const bounce = into < -6 * L && !onBank ? 1.25 : 1, before = Math.hypot(ball.vx, ball.vy, ball.vz);
         ball.vx -= into * nx * bounce; ball.vy -= into * up * bounce; ball.vz -= into * nz * bounce;
+        if (onBank && into < -1.5 * L) {   // dropping back into the halfpipe keeps all your speed
+          const keep = before / Math.hypot(ball.vx, ball.vy, ball.vz);
+          ball.vx *= keep; ball.vy *= keep; ball.vz *= keep;
+        }
         if (!wasGrounded && into < -4 * L) emit('land', { hard: -into / L });
       }
     }
@@ -242,12 +254,16 @@ export function createRun(levels, random = Math.random) {
     const turn = steer * Math.min(2, (ball.grounded ? 20 : 7) * L / (pace + 1e-6)) * dt;
     if (Math.sign(steer) * heading < 1) { ball.vx = Math.sin(heading + turn) * pace; ball.vz = Math.cos(heading + turn) * pace; }
 
-    ball.x += ball.vx * dt; ball.y += ball.vy * dt; ball.z += ball.vz * dt;
-    const scale = scaleAt(ball.z), middle = centerAt(stepsAt(ball.z)) * scale, off = ball.x - middle, edge = (TRACK + 2) * scale;
-    if (Math.abs(off) > edge) {            // the banks always turn the ball back
-      ball.x = middle + Math.sign(off) * edge;
-      ball.vx = -Math.sign(off) * Math.abs(ball.vx);
+    if (Math.abs(across) > LIP) {          // off the lip: outward speed turns into height, then the ball drops back in
+      const side = Math.sign(across), drift = ball.vz * (centerAt(s + .5) - centerAt(s - .5) + ball.x / L / GROWTH); // the lip's own sideways speed
+      const out = side * (ball.vx - drift), home = drift - side * 1.5 * L;
+      if (out > 0 && ball.y < floor + L) {
+        const pop = Math.hypot(out, ball.vy + SLOPE * ball.vz);
+        ball.vy = pop - SLOPE * ball.vz; ball.vx = home;
+        if (pop > 5 * L) emit('air', { pop: pop / L });
+      } else ball.vx += (home - ball.vx) * Math.min(1, 12 * dt);
     }
+    ball.x += ball.vx * dt; ball.y += ball.vy * dt; ball.z += ball.vz * dt;
 
     stock();
     const cellNow = Math.floor(s / CELL), span = Math.ceil(size + 1);

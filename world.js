@@ -1,6 +1,6 @@
 // The hill, its landmarks and the sky. Everything is laid out in the track coordinates of sim.js.
 import * as THREE from 'three';
-import { ZONES, ZONE_LENGTH, POOLS, featureAt, featureIndex, groundAt, place, scaleAt, stepsAt, zAt, zoneAt } from './sim.js';
+import { LIP, ZONES, ZONE_LENGTH, POOLS, featureAt, featureIndex, groundAt, place, scaleAt, stepsAt, zAt, zoneAt } from './sim.js';
 import { buildModel } from './models.js';
 
 const CHUNK = 12, BEHIND = 2, AHEAD = 11, TILE = 16;
@@ -84,7 +84,7 @@ function groundTexture(surface) {
 }
 
 // A sheet laid over the ground: at(i, j) gives steps along, steps across, and lift off the ground.
-function drape(cols, rows, at, z0, fitted) {
+export function drape(cols, rows, at, z0, fitted) {
   const pos = [], uv = [], index = [];
   for (let j = 0; j <= rows; j++) for (let i = 0; i <= cols; i++) {
     const [s, x, lift] = at(i, j), [wx, wz] = place(s, x);
@@ -99,9 +99,9 @@ function drape(cols, rows, at, z0, fitted) {
   g.computeVertexNormals();
   return g;
 }
-const COLUMNS = [-70, -45, -30, -20, -14, -11, -10, -9, -8, -7, -6, -5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 14, 20, 30, 45, 70];
+const COLUMNS = [-70, -45, -30, -20, -14, -11, -LIP, -9, -8, -7, -6, -5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, LIP, 11, 14, 20, 30, 45, 70];
 
-function chevrons() {
+export function chevrons() {
   const canvas = document.createElement('canvas'); canvas.width = canvas.height = 64;
   const c = canvas.getContext('2d');
   c.fillStyle = '#ffd23f'; c.fillRect(0, 0, 64, 64); c.fillStyle = '#ff7a3d';

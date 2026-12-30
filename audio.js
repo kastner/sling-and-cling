@@ -193,6 +193,13 @@ const DYNAMIC = {
     tone('sine', 115 - s * 42, 38 - s * 10, dur, (0.34 + s * 0.22) * v, t);
     noise(dur * 0.75, 380 - s * 150, 90, 0.9, 'lowpass', (0.20 + s * 0.22) * v, t);
   },
+  air(t, s, _p, v) {                       // whoosh up off the lip
+    noise(0.34 + s * 0.3, 420, 2600, 1.6, 'bandpass', (0.22 + s * 0.2) * v, t);
+    tone('sine', 260, 620 + s * 300, 0.26 + s * 0.2, 0.18 * v, t);
+  },
+  gate(t, _s, p, v) {                      // a chime that climbs with each gate
+    [0, 4, 7].forEach((n, i) => { const f = midi(curKey + 5 + 2 * p + n); tone('triangle', f, f, 0.45, 0.26 * v, t + i * 0.07); });
+  },
   end(t, _s, _p, v) {
     playRecipe(RECIPES.end, t, v);
     tone('triangle', midi(curKey - 3), midi(curKey - 5.2), 0.56, 0.28 * v, t + 0.78);
