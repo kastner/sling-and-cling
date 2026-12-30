@@ -58,14 +58,22 @@ export function createFinish(scene) {
   const [sx, sz] = place(END + JUMP + 26, 0), star = new THREE.Vector3(sx, groundAt(...place(END + JUMP - .5, 0)) + 24 * scale, sz);
   const gold = new THREE.MeshPhongMaterial({ color: 0xffd23f, emissive: 0xffa800, emissiveIntensity: .55, flatShading: true, fog: false });
   const frame = new THREE.Mesh(starShape(9, 6.8), gold), heart = new THREE.Mesh(starShape(6.6), gold), prize = new THREE.Group().add(frame, heart);
-  scene.add(all, prize);
+  // Every star made so far hangs in the sky, wherever you are.
+  const tiny = starShape(6).scale(.022, .022, .01), glow = new THREE.MeshBasicMaterial({ color: 0xffd23f, fog: false }), made = new THREE.Group();
+  for (let i = 0; i < 15; i++) {
+    const m = new THREE.Mesh(tiny, glow), turn = Math.PI + (i % 2 ? 1 : -1) * (.04 + .022 * i), high = -.12 + .02 * (i * 2 % 5); // just over the downhill horizon
+    m.position.set(-Math.sin(turn) * 10, high * 10, -Math.cos(turn) * 10); m.rotation.z = i; made.add(m);
+  }
+  scene.add(all, prize, made);
 
   return {
     star,
     // glory: 0 to 1 while the ball flies to the star, more once it is in.
-    update(z, camera, time, glory) {
+    update(z, camera, time, glory, stars) {
       const togo = END - stepsAt(z);
       all.visible = togo < 300; prize.visible = togo < ZONE_LENGTH;
+      made.position.copy(camera.position); made.scale.setScalar(9 * scaleAt(z));
+      made.children.forEach((m, i) => { m.visible = i < stars; m.scale.setScalar(1 + .15 * Math.sin(time * 2 + i * 2)); });
       const away = star.distanceTo(camera.position), near = Math.min(1, VIEW * scaleAt(z) / away);
       prize.position.lerpVectors(camera.position, star, near);
       prize.scale.setScalar(scale * near * (1 + .04 * Math.sin(time * 4)));

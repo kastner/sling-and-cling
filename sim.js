@@ -50,18 +50,20 @@ export const tier = level => Math.min(6, Math.floor(level / 4));
 export const upgradeCost = (key, level) => Math.round(UPGRADES[key].cost * 1.5 ** level);
 export const income = level => 1 + .25 * level;
 export const worth = thing => .25 + 5 * thing.r; // coins for rolling something up, before income
-export const payout = (run, level) => Math.round((run.distance + run.haul) * income(level));
+export const payout = (run, times) => Math.round((run.distance + run.haul) * times);
 
 export const scaleAt = z => L0 + Math.max(0, z) / GROWTH;
 export const stepsAt = z => z < 0 ? z / L0 : GROWTH * Math.log(scaleAt(z) / L0);
 export const zAt = s => s < 0 ? s * L0 : L0 * GROWTH * (Math.exp(s / GROWTH) - 1);
 export const zoneAt = z => Math.max(0, Math.min(ZONES.length - 1, Math.floor(stepsAt(z) / ZONE_LENGTH)));
 
-const hash = n => { const v = Math.sin(n * 127.1 + 64.3) * 43758.5453; return v - Math.floor(v); };
+let hill = 0;                              // each hill bends its own way and has its own landmarks
+const noise = n => { const v = Math.sin(n * 127.1 + 64.3) * 43758.5453; return v - Math.floor(v); };
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 // One landmark every FEATURE steps: a pool, a ramp or a rubber band gate.
 function makeFeature(i) {
+  const hash = n => noise(n + hill * 97);
   if (i < 1 || (i + 2) * FEATURE > END) return null; // the home stretch is kept clear
   const pick = hash(i), s = (i + .3 + .3 * hash(i + .1)) * FEATURE;
   const pools = ZONES[Math.floor(s / ZONE_LENGTH)].pools;
@@ -69,12 +71,14 @@ function makeFeature(i) {
   if (pick < .76) return { kind: 'ramp', s, x: (hash(i + .3) - .5) * 6, r: 2.6 };
   return { kind: 'band', s, x: (hash(i + .3) - .5) * 5, r: 2.6 };
 }
-const features = Array.from({ length: END / FEATURE }, (_, i) => makeFeature(i));
+let features;
+export function setHill(n) { hill = n; features = Array.from({ length: END / FEATURE }, (_, i) => makeFeature(i)); }
+setHill(0);
 export const featureAt = i => features[i];
 export const featureIndex = s => Math.floor(s / FEATURE);
 const RAMP_LENGTH = 8;
 
-export const centerAt = s => clamp(s / 60, 0, 1) * (7 * Math.sin(s * .037) + 3 * Math.sin(s * .083 + 1));
+export const centerAt = s => clamp(s / 60, 0, 1) * (7 * Math.sin(s * .037 + hill * 2) + 3 * Math.sin(s * .083 + 1 + hill * 3));
 // Ground height in steps, before the overall slope. x is steps from the track's center line.
 function relief(s, x) {
   const f = featureAt(featureIndex(s)), wall = clamp(Math.abs(x), TRACK - 1, LIP) - TRACK + 1;

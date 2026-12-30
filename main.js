@@ -14,7 +14,7 @@ const UP = new THREE.Vector3(0, 1, 0), calm = matchMedia('(prefers-reduced-motio
 
 // ---------- Saved progress: this browser, plus the artifact's own per-person storage when it has one.
 const KEY = 'sling-and-cling';
-let save = { coins: 0, earned: 0, best: 0, haul: 0, runs: 0, stars: 0, muted: false, levels: { sling: 0, goo: 0, core: 0, coins: 0 } }, cloud = null, found = null, writing = Promise.resolve();
+let save = { coins: 0, earned: 0, best: 0, haul: 0, runs: 0, stars: 0, laps: 0, erased: 0, muted: false, levels: { sling: 0, goo: 0, core: 0, coins: 0 } }, cloud = null, found = null, writing = Promise.resolve();
 try { save = { ...save, ...JSON.parse(localStorage.getItem(KEY)) }; } catch {}
 function store() {
   save.updated = Date.now();
@@ -28,9 +28,11 @@ async function connectCloud() {
   found = { doc, data: snap.exists ? structuredClone(snap.data()) : save };
   if (mode === 'ready' && !drag) reset();
 }
-// The cloud save can turn up mid-run, so it is only taken on between runs. The richer save wins.
+// The cloud save can turn up mid-run, so it is only taken on between runs. The richer save wins,
+// unless the other one was started from scratch since.
 function adopt() {
-  if (found.data.earned > save.earned || found.data.earned === save.earned && found.data.updated > save.updated) save = { ...save, ...found.data };
+  const theirs = { ...save, laps: 0, erased: 0, ...found.data }, newer = theirs.erased - save.erased || theirs.earned - save.earned || theirs.updated - save.updated;
+  if (newer > 0) save = theirs;
   cloud = found.doc; found = null;
   store(); applyMute();
 }
@@ -39,6 +41,7 @@ function adopt() {
 const renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: false, powerPreference: 'high-performance' });
 renderer.shadowMap.enabled = true;
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(62, 1, .1, 100);
+S.setHill(save.laps);
 const post = createPost(renderer), world = createWorld(scene), sling = createSling(scene), finish = createFinish(scene);
 const sun = new THREE.DirectionalLight(0xffffff, 2.6), ambient = new THREE.HemisphereLight(0xffffff, 0xd9b8e8, 1.7);
 sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); sun.shadow.bias = -.0008;
@@ -119,9 +122,11 @@ const CARDS = {
   core: ['#3f8cff', '#1c5cc0', '<circle cx="24" cy="25" r="18" fill="#dbeaff"/><path d="M8 18c10 6 22 6 32 0M8 33c10-6 22-6 32 0M24 7v36" stroke="#3f8cff" stroke-width="4"/>'],
   coins: ['#1fb573', '#0e7f4d', '<ellipse cx="24" cy="38" rx="15" ry="6" fill="#d98a00"/><ellipse cx="24" cy="34" rx="15" ry="6" fill="#ffc21a"/><ellipse cx="24" cy="28" rx="15" ry="6" fill="#d98a00"/><ellipse cx="24" cy="24" rx="15" ry="6" fill="#ffc21a"/><ellipse cx="24" cy="18" rx="15" ry="6" fill="#d98a00"/><ellipse cx="24" cy="14" rx="15" ry="6" fill="#ffe27a"/>'],
 };
+const bonus = () => S.income(save.levels.coins) * (1 + save.laps), finished = () => save.best >= S.zAt(S.END);
 function renderShop() {
   $('purse').innerHTML = COIN + short(save.coins);
-  $('best').textContent = save.best ? `Best ${meters(save.best)}` + (save.stars ? `, ${save.stars} star${save.stars > 1 ? 's' : ''} made` : '') : 'Roll up the world';
+  $('best').textContent = (save.laps ? `Hill ${save.laps + 1}, coins x${save.laps + 1}` : '') + (save.best ? `${save.laps ? ', b' : 'B'}est ${meters(save.best)}` : save.laps ? '' : 'Roll up the world');
+  $('restart').classList.toggle('glow', finished());
   $('cards').innerHTML = Object.entries(CARDS).map(([key, [color, dark, icon]]) => {
     const level = save.levels[key], cost = S.upgradeCost(key, level), full = level >= S.MAX_LEVEL;
     return `<button data-key="${key}" class="${!full && cost > save.coins ? 'poor' : ''}" style="--c:${color};--d:${dark}"><h2>${S.UPGRADES[key].name}</h2><svg viewBox="0 0 48 48" fill="none" stroke-linecap="round">${icon}</svg><small>${S.UPGRADES[key].tiers[S.tier(level)]}</small><span class="meter"><i style="width:${full ? 100 : level % 4 * 25 + 8}%"></i></span><span class="price">${full ? 'Max' : short(cost)}</span></button>`;
@@ -139,6 +144,29 @@ $('cards').onclick = e => {
   burst(new THREE.Vector3(run.ball.x, run.ball.y, run.ball.z), 24, CONFETTI, { speed: 9 });
   if (S.tier(level + 1) > S.tier(level)) flash('say', `${S.UPGRADES[key].tiers[S.tier(level + 1)]}!`, 1300);
 };
+// Starting over: a new hill with a coin bonus once this one is finished, or a clean slate at any time.
+function askAgain() {
+  const next = save.laps + 2, done = finished();
+  $('again').querySelector('h2').textContent = done ? 'Ready for a new hill?' : 'Start over?';
+  $('again').querySelector('p').textContent = done
+    ? `Hill ${next} has new twists, and everything there pays x${next} coins. Your coins and upgrades go back to zero. Your stars stay in the sky.`
+    : `Reach the finish line and you can start a new hill where everything pays x${next} coins.`;
+  $('newhill').hidden = !done; $('newhill').textContent = `Start hill ${next}`;
+  $('erase').textContent = 'Erase everything'; $('erase').classList.remove('sure');
+  $('again').showModal();
+}
+function startOver(kept) {
+  save = { ...save, coins: 0, best: 0, haul: 0, levels: { sling: 0, goo: 0, core: 0, coins: 0 }, ...kept };
+  store();
+  writing.then(() => location.reload());   // rolls out the new hill
+}
+$('restart').onclick = () => { if (mode === 'ready' && !drag) askAgain(); };
+$('newhill').onclick = () => startOver({ laps: save.laps + 1 });
+$('erase').onclick = () => {
+  if ($('erase').classList.contains('sure')) return startOver({ earned: 0, runs: 0, stars: 0, laps: 0, erased: Date.now() });
+  $('erase').classList.add('sure'); $('erase').textContent = 'Tap again to erase it all';
+};
+$('again').onclick = e => { if (e.target === $('again') || e.target === $('stay')) $('again').close(); };
 $('mute').onclick = () => { save.muted = !save.muted; applyMute(); audio.start(); store(); };
 function applyMute() { audio.setMuted(save.muted); $('mute').setAttribute('aria-pressed', save.muted); }
 
@@ -150,12 +178,13 @@ const WHY = {
 };
 let record = false;
 function bank() {
-  const pay = S.payout(run, save.levels.coins), farther = run.distance > save.best;
+  const pay = S.payout(run, bonus()), farther = run.distance > save.best;
   record = farther || run.haul > save.haul;
   $('far').textContent = meters(run.distance);
   $('record').hidden = !record; $('record').textContent = farther ? 'Farthest yet!' : 'Best haul yet!';
   const rows = [['Distance', short(Math.round(run.distance))], [`${run.picked} thing${run.picked === 1 ? '' : 's'} rolled up`, short(Math.round(run.haul))]];
   if (save.levels.coins) rows.push(['Income', `x${S.income(save.levels.coins)}`]);
+  if (save.laps) rows.push([`Hill ${save.laps + 1} bonus`, `x${save.laps + 1}`]);
   if (run.biggest) rows.push(['Biggest catch', run.biggest.item.name]);
   $('facts').innerHTML = rows.map(([label, value]) => `<dt>${label}</dt><dd>${value}</dd>`).join('');
   $('why').textContent = WHY[run.over]();
@@ -170,7 +199,7 @@ function showResult() {
   hush();
   if (record) burst(ballPos, 120, CONFETTI, { speed: 16, life: 2, spread: 2 });
 }
-$('next').onclick = () => { audio.play('coin'); reset(); };
+$('next').onclick = () => { const won = run.over === 'win'; audio.play('coin'); reset(); if (won) askAgain(); };
 
 // ---------- Input: pull back to launch, then drag left or right to nudge.
 const view = $('view'), keys = {};
@@ -196,7 +225,7 @@ function launch() {
   if (pull < .15) return;
   placeBall(0); run.launch(pull, aim); setMode('roll'); if (save.runs < 3) flash('say', 'Drag to nudge the ball', 2600); pull = 0;
 }
-addEventListener('keydown', e => { keys[e.key] = true; if (e.key === ' ' && mode === 'ready') { audio.start(); pull = 1; launch(); } });
+addEventListener('keydown', e => { keys[e.key] = true; if (e.key === ' ' && mode === 'ready' && !$('again').open) { audio.start(); pull = 1; launch(); } });
 addEventListener('keyup', e => { keys[e.key] = false; });
 
 // ---------- What the physics reports, turned into sights and sounds
@@ -214,7 +243,7 @@ const on = {
     burst(at, 4 + share * 8, [0xffffff, CORE[S.tier(save.levels.core)]], { speed: 4, size: .1, life: .4, vz: b.vz * .6 });
     if (share > .75) { audio.play('bigpick'); pulse = Math.min(1, share); shake = .35; }
     else audio.play('pick', { size: Math.min(1, share), pitch: combo });
-    const pay = Math.round(S.worth(thing) * S.income(save.levels.coins));
+    const pay = Math.round(S.worth(thing) * bonus());
     flash('caught', thing.item.name + (pay ? ` +${short(pay)}` : ''), 900);
     $('size').firstChild.style.transform = 'scale(1.18)';
   },
@@ -252,7 +281,7 @@ function updateRoll(dt) {
   if (b.grounded && speed > 6 * L && Math.random() < dt * 40) burst(new THREE.Vector3(b.x, b.y - b.r * .9, b.z), 1, [run.pool ? S.POOLS[run.pool].color : 0xfff4e0], { speed: 2.5, size: .2, life: .5 });
   audio.roll({ speed: clamp(speed / L / 30, 0, 1), size: clamp(S.stepsAt(b.z) / 1800, 0, 1), surface: S.ZONES[zone].surface, air: !b.grounded });
   $('meters').textContent = meters(run.distance);
-  $('size').lastChild.textContent = girth(b.r); $('pay').lastChild.textContent = short(S.payout(run, save.levels.coins));
+  $('size').lastChild.textContent = girth(b.r); $('pay').lastChild.textContent = short(S.payout(run, bonus()));
   $('trip').lastChild.style.bottom = tripShare(b.z);
   if (run.over) bank();
   if (run.over === 'win') { setMode('win'); audio.roll({ speed: 0, size: 1, surface: 'space', air: true }); }
@@ -375,7 +404,7 @@ function frame(dt) {
   if (time % .12 < dt) $('size').firstChild.style.transform = '';
   const L = placeBall(dt), b = run.ball, speed = mode === 'roll' ? Math.hypot(b.vx, b.vz) / L : 0;
   drawThings(dt, L); moveCamera(dt, L);
-  sun.color.copy(world.update(b.z, camera, time)); finish.update(b.z, camera, time, winning);
+  sun.color.copy(world.update(b.z, camera, time)); finish.update(b.z, camera, time, winning, save.stars);
   pulse = damp(pulse, 0, 7, dt);
   const queasy = run.queasy * (calm ? .2 : 1);
   post.update(dt, { queasy, speed: calm ? 0 : clamp((speed - 16) / 34, 0, 1), pulse });

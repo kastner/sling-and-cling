@@ -6,6 +6,8 @@ ball but never changes its speed. Distance pays coins, and so does everything ro
 The banks are a halfpipe: outward speed turns into height at the lip and comes back on the way down.
 Things get bigger the farther you go, from buttons to moons. The hill ends at a finish line, and the ball
 flies off the last ramp to become a star. Runs end when momentum does.
+Finishing lets you start a new hill: upgrades and coins reset, coins are worth one more times as much, the
+bends and landmarks change, and every star made stays in the sky.
 Whimsical, chunky, blocky, bright. Three.js r170 from a CDN, plain ES modules, no build step.
 
 Files
