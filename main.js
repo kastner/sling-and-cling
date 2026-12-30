@@ -18,14 +18,19 @@ const UP = new THREE.Vector3(0, 1, 0), calm = matchMedia('(prefers-reduced-motio
 const KEY = 'sling-and-cling';
 let save = { coins: 0, earned: 0, best: 0, haul: 0, runs: 0, stars: 0, laps: 0, air: 0, erased: 0, muted: false, levels: { sling: 0, goo: 0, core: 0, coins: 0 } }, cloud = null, found = null, writing = Promise.resolve();
 let blocked = false;
-const fromCode = kept => ({ ...save, ...kept, haul: 0, runs: 3, earned: kept.coins });
+const fromCode = kept => counted({ ...save, tries: null, runs: 3, best: 0, ...kept, haul: 0, earned: kept.coins }, true);
+// tries holds the runs each hill took, the current one last. A hill stops counting once it is finished.
+// Saves from before runs were kept per hill can't be sure, so hills before number `since` get a plus sign.
+function counted(s, unsure = s.laps > 0 || s.best >= S.zAt(S.END)) {
+  return s.tries ? s : { ...s, tries: [...Array(s.laps).fill(0), unsure ? 0 : s.runs], since: unsure ? s.laps + 1 : 0 };
+}
 try {
   localStorage.setItem(KEY + '-test', 1); localStorage.removeItem(KEY + '-test');
-  save = { ...save, ...JSON.parse(localStorage.getItem(KEY)) };
+  save = counted({ ...save, ...JSON.parse(localStorage.getItem(KEY)) });
 } catch {
   blocked = true;
   const kept = decodeSave(location.hash.slice(1));
-  if (kept) save = fromCode(kept);
+  save = kept ? fromCode(kept) : counted(save);
 }
 function store() {
   save.updated = Date.now();
@@ -43,7 +48,7 @@ async function connectCloud() {
 // The cloud save can turn up mid-run, so it is only taken on between runs. The richer save wins,
 // unless the other one was started from scratch since.
 function adopt() {
-  const theirs = { ...save, laps: 0, erased: 0, ...found.data }, newer = theirs.erased - save.erased || theirs.earned - save.earned || theirs.updated - save.updated;
+  const theirs = counted({ ...save, laps: 0, erased: 0, tries: null, ...found.data }), newer = theirs.erased - save.erased || theirs.earned - save.earned || theirs.updated - save.updated;
   if (newer > 0) save = theirs;
   cloud = found.doc; found = null; blocked = false;
   store(); applyMute();
@@ -123,6 +128,8 @@ const meters = m => m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(m < 
 const girth = r => r < .5 ? `${Math.round(r * 200)} cm` : r < 500 ? `${(r * 2).toFixed(r < 5 ? 1 : 0)} m` : `${(r / 500).toFixed(1)} km`;
 const short = n => n < 1e4 ? String(n) : n < 999500 ? `${(n / 1000).toFixed(n < 99950 ? 1 : 0)}k` : `${(n / 1e6).toFixed(1)}M`;
 const secs = t => `${t.toFixed(1)}s`, times = n => `x${+n.toFixed(1)}`;
+// "hill 1 in 14 runs", or nothing when nobody counted
+const took = hill => { const n = save.tries[hill]; return n ? `hill ${hill + 1} in ${n}${hill < save.since ? '+' : ''} run${n === 1 ? '' : 's'}` : ''; };
 const timers = {};
 function flash(id, text, ms) { $(id).textContent = text; $(id).classList.toggle('huge', text.length < 2); $(id).classList.add('on'); clearTimeout(timers[id]); timers[id] = setTimeout(() => $(id).classList.remove('on'), ms); }
 
@@ -138,7 +145,9 @@ const CARDS = {
 const bonus = () => S.income(save.levels.coins) * (1 + save.laps), finished = () => save.best >= S.zAt(S.END);
 function renderShop() {
   $('purse').innerHTML = COIN + short(save.coins);
-  $('best').textContent = (save.laps ? `Hill ${save.laps + 1}, coins x${save.laps + 1}` : '') + (save.best ? `${save.laps ? ', b' : 'B'}est ${meters(save.best)}` : save.laps ? '' : 'Roll up the world') + (save.air ? `, longest air ${secs(save.air)}` : '');
+  const run = `run ${save.tries[save.laps] + 1}${save.laps < save.since ? '+' : ''}`;
+  const facts = [save.laps && `hill ${save.laps + 1}, coins x${save.laps + 1}`, finished() ? took(save.laps) : save.best && run, save.best && `best ${meters(save.best)}`, save.air && `longest air ${secs(save.air)}`].filter(Boolean).join(', ');
+  $('best').textContent = facts ? facts[0].toUpperCase() + facts.slice(1) : 'Roll up the world';
   $('keep').hidden = !blocked;
   $('keep').textContent = save.best || save.laps ? `Save code ${encodeSave(save)}` : 'Got a save code?';
   $('restart').classList.toggle('glow', finished());
@@ -166,6 +175,8 @@ function askAgain() {
   $('again').querySelector('p').textContent = done
     ? `Hill ${next} has new twists, and everything there pays x${next} coins. Your coins and upgrades go back to zero. Your stars stay in the sky.`
     : `Reach the finish line and you can start a new hill where everything pays x${next} coins.`;
+  const brag = save.tries.map((_, hill) => hill < save.laps || done ? took(hill) : '').filter(Boolean).join(', ');
+  if (brag) $('again').querySelector('p').textContent += ` You finished ${brag}.`;
   $('newhill').hidden = !done; $('newhill').textContent = `Start hill ${next}`;
   $('erase').textContent = 'Erase everything'; $('erase').classList.remove('sure');
   $('again').showModal();
@@ -176,9 +187,9 @@ function startOver(kept) {
   writing.then(() => location.reload());   // rolls out the new hill
 }
 $('restart').onclick = () => { if (mode === 'ready' && !drag) askAgain(); };
-$('newhill').onclick = () => startOver({ laps: save.laps + 1 });
+$('newhill').onclick = () => startOver({ laps: save.laps + 1, tries: [...save.tries, 0] });
 $('erase').onclick = () => {
-  if ($('erase').classList.contains('sure')) return startOver({ earned: 0, runs: 0, stars: 0, laps: 0, air: 0, erased: Date.now() });
+  if ($('erase').classList.contains('sure')) return startOver({ earned: 0, runs: 0, stars: 0, laps: 0, air: 0, tries: [0], since: 0, erased: Date.now() });
   $('erase').classList.add('sure'); $('erase').textContent = 'Tap again to erase it all';
 };
 $('again').onclick = e => { if (e.target === $('again') || e.target === $('stay')) $('again').close(); };
@@ -213,10 +224,12 @@ let record = false;
 function bank() {
   const pay = S.payout(run, bonus()), farther = run.distance > save.best;
   const { count, coins, longest, best } = run.air, floaty = longest > save.air;
+  const crossed = run.over === 'win' && !finished();
+  if (!finished()) save.tries[save.laps]++;
   record = farther || floaty || run.haul > save.haul;
   $('far').textContent = meters(run.distance);
-  $('record').hidden = !record; $('record').textContent = farther ? 'Farthest yet!' : floaty ? 'Longest air yet!' : 'Best haul yet!';
-  const rows = [['Distance', short(Math.round(run.distance))], [`${run.picked} thing${run.picked === 1 ? '' : 's'} rolled up`, short(Math.round(run.haul))]];
+  $('record').hidden = !record; $('record').textContent = crossed ? `H${took(save.laps).slice(1)}!` : farther ? 'Farthest yet!' : floaty ? 'Longest air yet!' : 'Best haul yet!';
+  const rows = [...finished() ? [] : [['Run', save.tries[save.laps] + (save.laps < save.since ? '+' : '')]], ['Distance', short(Math.round(run.distance))], [`${run.picked} thing${run.picked === 1 ? '' : 's'} rolled up`, short(Math.round(run.haul))]];
   if (count) rows.push([`${count} big air${count === 1 ? '' : 's'}`, short(Math.round(coins))], ['Longest air', secs(longest) + (floaty ? ' ★' : `, best ${secs(save.air)}`)]);
   if (best > 1) rows.push(['Best air combo', times(best)]);
   if (save.levels.coins) rows.push(['Income', `x${S.income(save.levels.coins)}`]);

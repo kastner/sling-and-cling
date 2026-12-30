@@ -9,6 +9,7 @@ An ink puddle turns the picture into a pen drawing and the music into a silent m
 The banks are a halfpipe: outward speed turns into height at the lip and comes back on the way down.
 Things get bigger the farther you go, from buttons to moons. The hill ends at a finish line, and the ball
 flies off the last ramp to become a star. Runs end when momentum does.
+The runs each hill takes are counted until it is finished, for bragging: fewer is better.
 Finishing lets you start a new hill: upgrades and coins reset, coins are worth one more times as much, the
 bends and landmarks change, and every star made stays in the sky.
 Progress is kept in the browser. If the browser won't, a save code shows on the pull-back screen (and is always
