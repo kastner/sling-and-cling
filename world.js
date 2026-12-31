@@ -1,6 +1,6 @@
 // The hill, its landmarks and the sky. Everything is laid out in the track coordinates of sim.js.
 import * as THREE from 'three';
-import { LIP, ZONES, ZONE_LENGTH, POOLS, featureAt, featureIndex, groundAt, place, scaleAt, stepsAt, zAt, zoneAt } from './sim.js';
+import { LEDGE, LIP, RAIL, ZONES, ZONE_LENGTH, POOLS, bank, ledges, featureAt, featureIndex, groundAt, place, scaleAt, stepsAt, zAt, zoneAt } from './sim.js';
 import { buildModel } from './models.js';
 
 const CHUNK = 12, BEHIND = 2, AHEAD = 11, TILE = 16;
@@ -101,12 +101,12 @@ export function drape(cols, rows, at, z0, fitted) {
 }
 const COLUMNS = [-70, -45, -30, -20, -14, -11, -LIP, -9, -8, -7, -6, -5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, LIP, 11, 14, 20, 30, 45, 70];
 
-export function chevrons() {
+export function chevrons(back = '#ffd23f', front = '#ff7a3d', repeat = 3) {
   const canvas = document.createElement('canvas'); canvas.width = canvas.height = 64;
   const c = canvas.getContext('2d');
-  c.fillStyle = '#ffd23f'; c.fillRect(0, 0, 64, 64); c.fillStyle = '#ff7a3d';
+  c.fillStyle = back; c.fillRect(0, 0, 64, 64); c.fillStyle = front;
   c.beginPath(); c.moveTo(0, 64); c.lineTo(32, 32); c.lineTo(64, 64); c.lineTo(64, 32); c.lineTo(32, 0); c.lineTo(0, 32); c.fill();
-  const t = new THREE.CanvasTexture(canvas); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.repeat.y = 3;
+  const t = new THREE.CanvasTexture(canvas); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.repeat.y = repeat;
   return t;
 }
 
@@ -115,6 +115,8 @@ export function createWorld(scene) {
   const ground = surface => grounds[surface] ||= new THREE.MeshLambertMaterial({ map: groundTexture(surface), flatShading: true });
   const poolMaterial = type => pools[type] ||= new THREE.MeshPhongMaterial({ color: POOLS[type].color, emissive: POOLS[type].color, emissiveIntensity: .25, specular: 0xffffff, shininess: 60, side: THREE.DoubleSide, transparent: true, opacity: .92 });
   const rampMaterial = new THREE.MeshLambertMaterial({ map: chevrons(), side: THREE.DoubleSide });
+  const trailMaterial = new THREE.MeshLambertMaterial({ map: chevrons('#ffffff', '#ff3f9b', 6), side: THREE.DoubleSide });
+  const railMaterial = new THREE.MeshPhongMaterial({ map: chevrons('#ffffff', '#ff3f9b', LEDGE / 2), emissive: 0xff3f9b, emissiveIntensity: .2, specular: 0xffffff, shininess: 90, side: THREE.DoubleSide });
 
   const landmark = {
     pool: (f, z0) => new THREE.Mesh(drape(22, 3, (i, j) => {
@@ -124,12 +126,21 @@ export function createWorld(scene) {
     ramp: (f, z0) => new THREE.Mesh(drape(6, 8, (i, j) => [f.s + j * .98, f.x + (i / 3 - 1) * (f.r - .5), .05], z0, true), rampMaterial),
   };
 
+  // A ledge is a rail along the lip, tapered at both ends, with a trail of arrows leading up the bank to it.
+  const rail = (l, z0) => new THREE.Mesh(drape(8, LEDGE * 2, (i, j) => {
+    const a = i / 8 * Math.PI * 2, r = RAIL * Math.min(1, j / 3, (LEDGE * 2 - j) / 3), x = l.side * LIP + Math.cos(a) * r;
+    return [l.s + j / 2, x, bank(LIP) - bank(x) + Math.sin(a) * r];
+  }, z0, true), railMaterial);
+  const trail = (l, z0) => new THREE.Mesh(drape(4, 28, (i, j) => [l.s - 11 + j / 2, l.side * (2 + 6.3 * j / 28) + (i / 2 - 1) * .9, .09], z0, true), trailMaterial);
+
   function build(c) {
     const s0 = c * CHUNK, z0 = zAt(s0), group = new THREE.Group();
     const sheet = new THREE.Mesh(drape(COLUMNS.length - 1, CHUNK, (i, j) => [s0 + j, COLUMNS[i], 0], z0), ground(ZONES[zoneAt(z0)].surface));
     group.add(sheet);
     const i = featureIndex(s0), f = [featureAt(i), featureAt(i + 1)].find(f => f && f.s >= s0 && f.s < s0 + CHUNK);
     if (landmark[f?.kind]) group.add(landmark[f.kind](f, z0));
+    const l = ledges.find(l => Math.floor((l.s + LEDGE / 2) / CHUNK) === c); // its middle, so it isn't cleared away while in use
+    if (l) group.add(rail(l, z0), trail(l, z0));
     group.traverse(m => { m.receiveShadow = true; });
     group.position.set(0, groundAt(0, z0), z0);
     group.userData.own = group.children.filter(m => m.isMesh).map(m => m.geometry);

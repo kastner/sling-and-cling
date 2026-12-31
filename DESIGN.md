@@ -7,6 +7,9 @@ Time off the ground pays too, by hang time. Big airs close together are a combo 
 rolling things up in between feeds it. The longest air is kept as a record.
 An ink puddle turns the picture into a pen drawing and the music into a silent movie piano for a few seconds. The posts of a rubber band gate roll up or bounce like anything else.
 The banks are a halfpipe: outward speed turns into height at the lip and comes back on the way down.
+Shiny stretches of lip, just after some of the bends, are ledges to grind. Run up the bank at a shallow angle, or too
+slowly to jump, and the goo holds the ball on the lip; run up steeply and it jumps. A ledge has a line of small things to roll up. Steer in to drop back
+into the pipe, steer out to jump off, or ride to the end for a launch that counts toward the combo.
 Things get bigger the farther you go, from buttons to moons. The hill ends at a finish line, and the ball
 flies off the last ramp to become a star. Runs end when momentum does.
 The runs each hill takes are counted until it is finished, for bragging: fewer is better.

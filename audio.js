@@ -43,6 +43,7 @@ const RECIPES = {
   splat:   [['n',1850,240,4.5,'bandpass',.22,.40,0], ['t','sine',380,130,.09,.28,0], ['t','sine',190,310,.08,.18,.07]],
   splash:  [['t','sine',270,105,.11,.24,0], ['n',1200,3200,1.3,'bandpass',.38,.32,0], ['n',2400,750,1,'bandpass',.32,.24,.06], ['t','sine',520,780,.06,.12,.12]],
   boing:   [['t','sawtooth',135,490,.14,.24,0], ['t','triangle',490,280,.14,.22,.12], ['t','triangle',280,380,.14,.16,.24]],
+  clank:   [['t','square',1240,1190,.07,.09,0], ['t','triangle',2490,2440,.26,.16,0], ['t','triangle',3730,3700,.16,.08,0], ['n',5200,2600,3,'bandpass',.06,.30,0]],
   coin:    [['m',[83],'sine',.10,.26,0,0,1], ['m',[88],'sine',.22,.28,0,.065,1], ['m',[95],'triangle',.18,.10,0,.065,1]],
   buy:     [['n',3600,1600,2.5,'bandpass',.06,.24,0], ['t','sine',1568,1568,.36,.24,.055], ['t','sine',2350,2350,.28,.16,.055], ['t','sine',3136,3136,.22,.11,.055]],
   denied:  [['t','triangle',220,210,.10,.26,0], ['t','triangle',175,162,.14,.28,.10]],
@@ -294,14 +295,16 @@ export const audio = {
     if (DYNAMIC[name]) DYNAMIC[name](ctx.currentTime, size, pitch, gain);
     else playRecipe(RECIPES[name], ctx.currentTime, gain);
   },
-  roll({ speed, size, surface, air }) {
+  roll({ speed, size, surface, air, grind }) {   // grind: seconds on a ledge so far, for a scrape that climbs
     if (!ctx) return;
     const now = ctx.currentTime, [f, q, g, pkF, pkG] = SURF[surface], scale = 1.35 - size * 0.8;
-    rollLP.frequency.setTargetAtTime(f * scale * (0.65 + speed * 0.65), now, 0.045);
-    rollLP.Q.setTargetAtTime(q, now, 0.045);
-    rollPK.frequency.setTargetAtTime(pkF * scale, now, 0.045);
-    rollPK.gain.setTargetAtTime(pkG, now, 0.045);
-    rollGain.gain.setTargetAtTime(air ? 0 : g * speed * 0.55, now, 0.045); // sits under the music
+    const set = (param, value) => param.setTargetAtTime(value, now, 0.045);
+    set(rollLP.frequency, grind ? 5200 : f * scale * (0.65 + speed * 0.65));
+    set(rollLP.Q, grind ? 0.8 : q);
+    set(rollPK.frequency, grind ? 1500 + 700 * Math.min(2, grind) + 500 * speed : pkF * scale);
+    set(rollPK.Q, grind ? 5 : 1.4);
+    set(rollPK.gain, grind ? 20 : pkG);
+    set(rollGain.gain, grind ? 0.035 : air ? 0 : g * speed * 0.55); // sits under the music
   },
   music({ level, mood, queasy, ink }) {
     if (!ctx) return;

@@ -231,7 +231,8 @@ function bank() {
   $('record').hidden = !record; $('record').textContent = crossed ? `H${took(save.laps).slice(1)}!` : farther ? 'Farthest yet!' : floaty ? 'Longest air yet!' : 'Best haul yet!';
   const rows = [...finished() ? [] : [['Run', save.tries[save.laps] + (save.laps < save.since ? '+' : '')]], ['Distance', short(Math.round(run.distance))], [`${run.picked} thing${run.picked === 1 ? '' : 's'} rolled up`, short(Math.round(run.haul))]];
   if (count) rows.push([`${count} big air${count === 1 ? '' : 's'}`, short(Math.round(coins))], ['Longest air', secs(longest) + (floaty ? ' ★' : `, best ${secs(save.air)}`)]);
-  if (best > 1) rows.push(['Best air combo', times(best)]);
+  if (run.grinds.count) rows.push([`${run.grinds.count} grind${run.grinds.count === 1 ? '' : 's'}`, short(Math.round(run.grinds.coins))]);
+  if (best > 1) rows.push(['Best combo', times(best)]);
   if (save.levels.coins) rows.push(['Income', `x${S.income(save.levels.coins)}`]);
   if (save.laps) rows.push([`Hill ${save.laps + 1} bonus`, `x${save.laps + 1}`]);
   if (run.biggest) rows.push(['Biggest catch', run.biggest.item.name]);
@@ -252,22 +253,25 @@ $('next').onclick = () => { const won = run.over === 'win'; audio.play('coin'); 
 
 // ---------- Input: pull back to launch, then drag left or right to nudge.
 const view = $('view'), keys = {};
+const reach = () => innerWidth * .2;        // a drag this long steers as hard as it goes
 view.onpointerdown = e => {
   if (drag || mode !== 'ready' && mode !== 'roll') return;
   view.setPointerCapture(e.pointerId);
-  drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
+  drag = { id: e.pointerId, x: e.clientX, y: e.clientY, now: e.clientX, push: 0 };
 };
 view.onpointermove = e => {
   if (e.pointerId !== drag?.id) return;
   const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+  drag.now = e.clientX;
   if (mode === 'ready') { const was = pull; pull = clamp(dy / (innerHeight * .26), 0, 1); aim = clamp(dx / (innerWidth * .45), -1, 1) * .55; if (Math.abs(pull - was) > .012) audio.play('stretch', { pitch: pull }); }
   if (mode === 'roll') {
-    const reach = innerWidth * .2;
-    steer = clamp(-dx / reach, -1, 1);
-    if (Math.abs(dx) > reach) drag.x = e.clientX - Math.sign(dx) * reach; // so turning back answers at once
+    steer = clamp(-dx / reach(), -1, 1);
+    if (Math.abs(dx) > reach()) drag.x = e.clientX - Math.sign(dx) * reach(); // so turning back answers at once
+    const push = .85 * drag.push;
+    if (push && steer / push < 1) { drag.x -= push * reach(); steer -= push; drag.push = 0; } // easing off the push up the bank: that is the middle from now on
   }
 };
-view.onpointerup = e => { if (e.pointerId === drag?.id) { drag = null; if (mode === 'ready') launch(); } };
+view.onpointerup = e => { if (e.pointerId === drag?.id) { drag = null; steer = 0; if (mode === 'ready') launch(); } };
 view.onpointercancel = view.onlostpointercapture = e => { if (e.pointerId === drag?.id) drag = null; }; // the pull springs back
 function launch() {
   if (pull < .15) return;
@@ -306,6 +310,17 @@ const on = {
     audio.play('coin'); if (by > 1) audio.play('gate', { pitch: Math.min(8, by), gain: .7 }); pulse = Math.min(1, hang * .4 + by * .1);
     burst(ballPos, Math.min(140, hang * 40 * by), [0xffd23f, 0xffc21a, 0xffffff], { speed: 9, life: 1, vz: run.ball.vz });
   },
+  grind({ side }) {
+    if (drag) { steer = drag.push = steer * side > .3 ? side : 0; drag.x = drag.now + steer * reach(); } // a push up the bank counts as a full one until it backs off
+    audio.play('clank'); shake = .3; pulse = .35; flash('say', 'Grind!', 900);
+  },
+  grindend({ how, coins, times: by }) {
+    if (drag) drag.push = 0;
+    const pay = Math.round(coins * bonus()), full = how === 'end';
+    flash('say', `${by > 1 ? `Grind combo ${times(by)}!` : full ? 'Full grind!' : 'Grind!'}${pay ? ` +${short(pay)}` : ''}`, 1400);
+    audio.play('coin'); if (how !== 'in') audio.play('air', { size: .5 });
+    if (full) { pulse = .6; burst(ballPos, 40, [0xff3f9b, 0xffffff, 0xffd23f], { speed: 9, life: 1, vz: run.ball.vz }); }
+  },
   boing() { audio.play('boing'); pulse = .8; flash('say', 'Boing!', 800); },
   pool({ pool }) {
     const p = S.POOLS[pool], b = run.ball;
@@ -327,8 +342,8 @@ function updateRoll(dt) {
   if (run.hang > S.BIG_AIR) flash('say', `Big air! ${secs(run.hang)}`, 700);
   const { left, chain } = run.air;
   $('combo').classList.toggle('on', chain > 0);
-  if (chain) { $('combo').firstChild.textContent = `Next air ${times(run.nextAir())}`; $('combo').lastChild.style.transform = `scaleX(${clamp(left / S.COMBO, 0, 1)})`; }
-  if (speed > .3 * L) spin.premultiply(q.setFromAxisAngle(v3.set(b.vz, 0, -b.vx).normalize(), Math.min(15, speed / b.r) * dt));
+  if (chain) { $('combo').firstChild.textContent = `Next trick ${times(run.nextAir())}`; $('combo').lastChild.style.transform = `scaleX(${clamp(left / S.COMBO, 0, 1)})`; }
+  if (speed > .3 * L) spin.premultiply(q.setFromAxisAngle(v3.set(b.vz, 0, -b.vx).normalize(), Math.min(15, speed / b.r) * (run.grind ? .3 : 1) * dt));
   const now = S.zoneAt(b.z);
   if (now > zone) { zone = now; flash('say', S.ZONES[zone].name, 2200); audio.play('zone'); burst(ballPos, 60, CONFETTI, { speed: 12, life: 1.4, vz: b.vz }); }
   if (GATES[gate]?.togo >= S.END - S.stepsAt(b.z)) {
@@ -336,8 +351,9 @@ function updateRoll(dt) {
     flash('say', label, 1100); audio.play('gate', { pitch: gate }); pulse = .5;
     burst(ballPos, 50, [color, 0xffffff, 0xffd23f], { speed: 12, life: 1.2, vz: b.vz });
   }
-  if (b.grounded && speed > 6 * L && Math.random() < dt * 40) burst(new THREE.Vector3(b.x, b.y - b.r * .9, b.z), 1, [run.pool ? S.POOLS[run.pool].color : 0xfff4e0], { speed: 2.5, size: .2, life: .5 });
-  audio.roll({ speed: clamp(speed / L / 30, 0, 1), size: clamp(S.stepsAt(b.z) / 1800, 0, 1), surface: S.ZONES[zone].surface, air: !b.grounded });
+  if (b.grounded && !run.grind && speed > 6 * L && Math.random() < dt * 40) burst(new THREE.Vector3(b.x, b.y - b.r * .9, b.z), 1, [run.pool ? S.POOLS[run.pool].color : 0xfff4e0], { speed: 2.5, size: .2, life: .5 });
+  if (run.grind && Math.random() < dt * 60) burst(new THREE.Vector3(b.x, b.y - b.r, b.z), 3, [0xffd23f, 0xffffff, 0xff8a1f], { speed: 6, size: .13, life: .45, spread: .15, vz: b.vz * .5 });
+  audio.roll({ speed: clamp(speed / L / 30, 0, 1), size: clamp(S.stepsAt(b.z) / 1800, 0, 1), surface: S.ZONES[zone].surface, air: !b.grounded, grind: run.grind?.time });
   $('meters').textContent = meters(run.distance);
   $('size').lastChild.textContent = girth(b.r); $('pay').lastChild.textContent = short(S.payout(run, bonus()));
   $('trip').lastChild.style.bottom = tripShare(b.z);
