@@ -56,6 +56,7 @@ export const BIG_AIR = .5;                 // seconds off the ground before it c
 // Big airs and full grinds close together are a combo. Each one adds 1 to what the next pays, everything
 // rolled up in between adds a little more, and also holds the combo open a little longer.
 export const COMBO = 2.5;                  // seconds on the ground before it is lost
+export const TOP_COMBO = 10;               // as high as it goes
 const GRAB = .05, GRAB_TIME = .12;
 const airPay = (hang, L) => hang * (2 + 45 * L); // coins grow with hang time, and with the hill like everything else
 export const payout = (run, times) => Math.round((run.distance + run.haul + run.air.coins + run.grinds.coins) * times);
@@ -86,29 +87,39 @@ const RAMP_LENGTH = 8;
 
 export const centerAt = s => clamp(s / 60, 0, 1) * (7 * Math.sin(s * .037 + hill * 2) + 3 * Math.sin(s * .083 + 1 + hill * 3));
 
-// Ledges: shiny stretches of lip that can be ground. They start where the track bends most, on the outside
-// wall, because the track then swings that wall into view and carries the ball toward it.
-export const LEDGE = 32;                   // how long one is, in steps
-export const RAIL = .26;                   // how thick its rail is, in steps
+// Rails to grind. Some lie along the lip, on the outside wall of a bend, because the track then swings that
+// wall into view and carries the ball toward it. The rest stand on the track. Nothing leads up to them: the
+// goo takes hold when the ball comes at one from a shallow angle, or lands on it.
+export const RAIL = .26;                   // how thick a rail is, in steps
 const CATCH = 8.2;                         // this far out is partway up the bank, where a run at the wall is judged:
 const STEEP = Math.tan(28 * Math.PI / 180), HOP = 8; // steeper than this, or with this much jump in it, is a jump...
 const WEAK = 5;                            // ...unless there is less than this in it, in steps a second
-const PACE = 10;                           // a grind never goes slower than this, in steps a second
-const GRIND_PAY = 1.25;                    // coins for each step ground, times L
+const PACE = 6;                            // a grind never goes slower than this, in steps a second
+const GRIND_PAY = .6;                      // coins for each step ground, times L
+const TIP = .6;                            // how far to the side a ball about to fall hangs, in steps
+const HOP_WORTH = .5;                      // what landing a hop back on the rail adds to the combo
 const bend = s => centerAt(s + 4) - 2 * centerAt(s) + centerAt(s - 4);
-function findLedges() {
-  const found = [];
-  for (let s = 45, last = 0; s < END - 164 - LEDGE; s++) {
-    const b = Math.abs(bend(s));
-    if (b < .25 || b < Math.abs(bend(s - 1)) || b <= Math.abs(bend(s + 1)) || s - last < 45) continue;
-    const side = -Math.sign(bend(s)), ramp = features.some(f => f?.kind === 'ramp' && f.s > s - 11 - RAMP_LENGTH && f.s < s + 3 && f.x * side > -1.5);
-    last = s;
-    if (!ramp && (!found.length || noise(s + hill * 97) < .8)) found.push({ s, side }); // no ramps across the way up
+function findRails() {
+  const hash = n => noise(n + hill * 97), last = END - 164, found = [];
+  for (let s = 60, free = 0; s < last - 70; s++) {
+    const b = Math.abs(bend(s)), side = -Math.sign(bend(s)), length = 44 + 26 * hash(s + .5);
+    if (s < free || b < .2 || b < Math.abs(bend(s - 1)) || b <= Math.abs(bend(s + 1))) continue;
+    found.push({ s, length, side, x: side * LIP, h: 0 });
+    free = s + length + 6;
+  }
+  found.push({ s: 20, length: 34, side: 0, x: clamp(-centerAt(24), -4, 4), h: .35 }); // the first one is where a straight shot goes
+  for (let i = 1, free = 60; i * FEATURE < last - 96; i++) for (let k = 0; k < 9; k++) {
+    const f = features[i], jump = !k && f?.kind === 'ramp';  // best of all is one to land on after a ramp
+    const s = jump ? f.s + RAMP_LENGTH + 9 : (i + hash(i + k / 9 + .5)) * FEATURE, x = jump ? f.x : (hash(i + k / 9 + .6) - .5) * 10, length = 36 + 26 * hash(i + k / 9 + .7);
+    if (s < free || features.some(f => f && s < f.s + 11 && s + length > f.s - 5 && Math.abs(x - f.x) < f.r * 1.2 + 1)) continue;
+    found.push({ s, length, side: 0, x, h: .35 });
+    free = s + length + 8;
+    break;
   }
   return found;
 }
-export let ledges;
-export function setHill(n) { hill = n; features = Array.from({ length: END / FEATURE }, (_, i) => makeFeature(i)); ledges = findLedges(); }
+export let rails;
+export function setHill(n) { hill = n; features = Array.from({ length: END / FEATURE }, (_, i) => makeFeature(i)); rails = findRails(); }
 setHill(0);
 
 // How high the bank is, in steps, this far from the center line.
@@ -142,7 +153,7 @@ export function createRun(levels, random = Math.random) {
   const r = startRadius(levels.core), D = density(levels.core), v0 = groundAt(0, 0);
   const ball = { x: 0, y: v0 + r, z: 0, vx: 0, vy: 0, vz: 0, r, volume: volumeOf(r), stuff: volumeOf(r), grounded: true };
   const run = { ball, items: new Map(), loose: [], events: [], distance: 0, picked: 0, haul: 0, hang: 0, air: { count: 0, coins: 0, longest: 0, best: 0, chain: 0, grabs: 0, left: 0 }, grind: null, grinds: { count: 0, coins: 0 }, biggest: null, over: null, queasy: 0, ink: 0, sticky: 0, pool: null, bumped: null };
-  let stall = 0, clock = 0, lastBand = -1, lastAcross = 0;
+  let stall = 0, clock = 0, lastBand = -1, lastAcross = 0, spent = null;
 
   // Things that suit a world of scale L, chosen by size as a share of L.
   function choose(L) {
@@ -153,7 +164,7 @@ export function createRun(levels, random = Math.random) {
   function spawn(cell, item, s, x, lift = 0) {
     if (!item) return;
     const [wx, wz] = place(s, x), size = item.r * (.85 + .3 * random()), reach = size * item.foot, L = scaleAt(wz);
-    if (item.r > .5 * L && Math.abs(x) < LIP && ledges.some(l => s > l.s - 4 && s < l.s + LEDGE + 2 && x * l.side + reach / L > TRACK + .5)) return; // nothing big leans on a ledge
+    if (!lift && rails.some(l => s > l.s - 4 && s < l.s + l.length + 2 && Math.abs(x - l.x) < reach / L + (item.r > .5 * L ? 1.9 : .4))) return; // nothing big leans on a rail, and nothing is buried in one
     if (cell.some(o => Math.hypot(o.x - wx, o.z - wz) < o.reach + reach)) return;
     cell.push({ ...thing(item, size, wx, wz, random() * 6.28), y: groundAt(wx, wz) + lift * L });
   }
@@ -173,10 +184,9 @@ export function createRun(levels, random = Math.random) {
       }
       for (let k = 0; k < 2; k++) spawn(cell, choose(L), s + random() * CELL, across());
     }
-    const l = ledges.find(l => s > l.s && s < l.s + LEDGE - 1);
-    if (l) {                               // small things to roll up all along a ledge, or the hill would outgrow the ball
+    for (const l of rails) if (s > l.s && s < l.s + l.length - 1) { // small things to roll up all along a rail, or the hill would outgrow the ball
       const small = ITEMS.filter(o => o.r > .18 * L && o.r < .36 * L && o.dens <= 1), item = small[Math.floor(noise(l.s) * small.length)];
-      for (let k = 0; k < 2; k++) spawn(cell, item, s + k * CELL / 2, l.side * LIP, RAIL);
+      for (let k = 0; k < 2; k++) spawn(cell, item, s + k * CELL / 2, l.x, l.h + RAIL);
     }
     if (s < END && random() < .45) {                  // scenery beyond the banks, from the next areas along
       const big = ITEMS.filter(o => o.r > 1.4 * L && o.r < 6 * L), item = big[Math.floor(random() * big.length)];
@@ -190,7 +200,7 @@ export function createRun(levels, random = Math.random) {
     for (const i of run.items.keys()) if (i < at - 6) run.items.delete(i);
   }
 
-  run.nextAir = () => 1 + run.air.chain + run.air.grabs * GRAB; // what the next big air is multiplied by
+  run.nextAir = () => Math.min(TOP_COMBO, 1 + run.air.chain + run.air.grabs * GRAB + (run.grind?.hops || 0) * HOP_WORTH); // what the next big air is multiplied by
   function landed(L) {
     if (run.hang > BIG_AIR) {
       const { air, hang } = run, times = run.nextAir(), coins = airPay(hang, L) * times;
@@ -230,7 +240,7 @@ export function createRun(levels, random = Math.random) {
     const push = 1.35 * into * heft / (mass + heft), hard = into / L;
     ball.vx -= push * nx; ball.vy -= push * ny; ball.vz -= push * nz;
     ball.vx -= Math.sign(dx) * 1.5 * L;    // glance off, so nothing pins the ball head-on
-    if (mass > heft * 1.5 || run.grind) {  // nothing may block a ledge
+    if (mass > heft * 1.5 || run.grind) {  // nothing may block a rail
       const kick = 1.2 * into;
       cell.splice(k, 1);
       fling(o, nx * kick, Math.abs(kick) * .6 + 5 * L, nz * kick);
@@ -252,45 +262,64 @@ export function createRun(levels, random = Math.random) {
     emit('launch', { power });
   };
 
-  // The goo takes hold of a ledge. The ball keeps its speed and glides up to the lip from where it was.
-  const onLip = (s, side) => { const [x, z] = place(s, side * LIP); const L = scaleAt(z); return [x, groundAt(x, z) + ball.r + clamp(.3 * ball.r, RAIL * L, .5 * L), z]; }; // on the rail, and a big ball a little higher, about where the bank would hold it
-  function grab(ledge, s, L) {
+  // Where the middle of the ball is when it sits on a rail. On the lip a big ball sits a little higher, about where the bank would hold it.
+  const onRail = (l, s) => { const [x, z] = place(s, l.x), L = scaleAt(z); return [x, groundAt(x, z) + ball.r + (l.side ? clamp(.3 * ball.r, RAIL * L, .5 * L) : (l.h + RAIL) * L), z]; };
+  // The ball keeps its speed and glides onto the rail from where it was. The more sideways it comes, the more it starts out tipping.
+  // lean is the balance, and off it goes at 1 or -1. off and up are how far it is from the rail, in steps.
+  function grab(rail, s, L, sideways) {
     landed(L);
-    const [x, y] = onLip(s, ledge.side), pace = Math.hypot(ball.vx, ball.vy, ball.vz);
-    run.grind = { ledge, dx: (ball.x - x) / L, dy: (ball.y - y) / L, pace, time: 0, held: 0, fresh: false, coins: 0 };
-    emit('grind', { side: ledge.side });
+    const [x, y] = onRail(rail, s), pace = Math.hypot(ball.vx, ball.vy, ball.vz), tip = clamp(.5 * sideways / (STEEP * ball.vz), -.5, .5), lean = Math.abs(tip) < .12 ? .12 * (Math.sign(tip) || 1) : tip;
+    run.grind = { rail, off: (ball.x - x) / L - TIP * lean, dy: (ball.y - y) / L, up: 0, rise: 0, hop: false, lean, pace, time: 0, since: 0, hops: 0, coins: 0 };
+    emit('grind', {});
   }
-  function letGo(how, up, inward, L) {
-    const { ledge, coins } = run.grind, { air, grinds } = run, times = run.nextAir(), pay = coins * times;
-    ball.vy += up * L; ball.vx -= ledge.side * inward * L;
-    if (pay) { grinds.count++; grinds.coins += pay; air.best = Math.max(air.best, times); }
-    if (how === 'end') { air.chain++; air.left = COMBO; }
-    run.grind = null;
+  // Falling pays for the steps ground and ends the combo. Riding to the end or hopping off keeps the hops, and a full ride counts as a trick too.
+  function letGo(how, up, sideways, L) {
+    const { rail, coins, hops } = run.grind, { air, grinds } = run, clean = how !== 'fall', times = clean ? run.nextAir() : 1, pay = coins * times;
+    const tricks = clean ? hops * HOP_WORTH + (how === 'end') : 0;
+    ball.vy += up * L; ball.vx += sideways * L;
+    grinds.count++; grinds.coins += pay; air.best = Math.max(air.best, times);
+    if (tricks) { air.chain += tricks; air.left = COMBO; }
+    if (!clean) air.chain = air.grabs = 0;
+    run.grind = null; spent = rail;
     emit('grindend', { how, coins: pay, times });
   }
+  run.hop = () => { const r = run.grind; if (r && !r.hop) { r.hop = true; r.rise = 8.5; emit('hop', {}); } };
+  const airDrag = (speed, L, size) => .004 * (speed / L) ** 2 / (D * size) * L; // heavy balls shrug it off
+  const groundDrag = (L, size) => G * L * .05 * Math.sqrt(heaviness(L) / D) / Math.max(.15, size) ** .9;
   function ride(dt, steer, L, s, size) {
-    const r = run.grind, { side } = r.ledge, a = onLip(s - .2, side), b = onLip(s + .2, side);
+    const r = run.grind, { rail } = r, a = onRail(rail, s - .2), b = onRail(rail, s + .2), end = rail.s + rail.length;
     const far = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]), [tx, ty, tz] = b.map((v, i) => (v - a[i]) / far);
     let pace = r.time ? ball.vx * tx + ball.vy * ty + ball.vz * tz : r.pace; // whatever was rolled up has slowed it
-    pace -= dt * (G * L * ty * 5 / 7 + .004 * (pace / L) ** 2 / (D * size) * L);
+    pace -= dt * (G * L * ty * 5 / 7 + airDrag(pace, L, size) + (r.hop ? 0 : groundDrag(L, size)));
     if (pace < PACE * L) pace = Math.min(PACE * L, Math.max(0, pace) + 30 * L * dt);
-    ball.vx = tx * pace; ball.vy = ty * pace; ball.vz = tz * pace; ball.z += ball.vz * dt; ball.grounded = true;
-    r.time += dt; r.dx *= Math.exp(-9 * dt); r.dy *= Math.exp(-9 * dt);
-    const next = stepsAt(ball.z), [x, y] = onLip(next, side), Lnow = scaleAt(ball.z);
-    ball.x = x + r.dx * Lnow; ball.y = y + r.dy * Lnow;
-    r.coins += Math.max(0, Math.min(next, r.ledge.s + LEDGE) - Math.max(s, r.ledge.s)) * GRIND_PAY * L;
-    // Steering off: inward hops down into the pipe, outward jumps. The push that got the ball up here has to be let go first.
-    const out = steer * side;
-    r.fresh ||= out < .3;
-    r.held = out < -.6 || out > .6 && r.fresh ? r.held + dt : 0;
-    if (next > r.ledge.s + LEDGE) letGo('end', 13, 3, L);
-    else if (r.held > .18) out < 0 ? letGo('in', Math.min(4, 4 * size), 8, L) : letGo('out', 10, 3, L);
+    ball.vx = tx * pace; ball.vy = ty * pace; ball.vz = tz * pace; ball.z += ball.vz * dt; ball.grounded = !r.hop;
+    const next = stepsAt(ball.z), [x, y] = onRail(rail, next), Lnow = scaleAt(ball.z);
+    r.time += dt; r.since += dt; r.dy *= Math.exp(-9 * dt);
+    r.coins += Math.max(0, Math.min(next, end) - Math.max(s, rail.s)) * GRIND_PAY * L;
+    if (r.hop) {                           // a small slip of the thumb does not steer it off, a real drag does
+      r.rise -= G * dt; r.up += r.rise * dt; r.off += steer ** 3 * 8 * dt;
+      if (rail.side * r.off > .7) r.off = .7 * rail.side; // never over the back of the wall
+    } else {                               // balancing something that wants to tip, more so the longer it goes on
+      const settled = Math.min(1, r.since / .35);
+      r.off *= Math.exp(-9 * dt);
+      r.lean += settled * ((1.5 + .5 * r.time + .3 * r.hops) * r.lean + 3 * steer + .3 * Math.sin(4 * r.time + rail.s)) * dt;
+    }
+    const tipped = clamp(r.lean, -1, 1);
+    ball.x = x + (r.off + TIP * tipped) * Lnow; ball.y = y + (r.dy + r.up - .25 * tipped * tipped) * Lnow;
+    if (next > end) letGo('end', r.hop ? r.rise : 8, -3 * rail.side, L);
+    else if (r.hop && r.up <= 0) {
+      if (Math.abs(r.off) > .8) return letGo('off', r.rise, Math.sign(r.off) * 4, L);
+      r.hop = false; r.up = r.since = 0; r.hops++;
+      const lean = .5 * (r.lean + r.off);  // landing off center tips it, but a good hop steadies it
+      r.off += TIP * (r.lean - lean); r.lean = lean;
+      emit('hopped', { times: run.nextAir() });
+    } else if (Math.abs(r.lean) > 1) letGo('fall', 2, Math.sign(r.lean) * 6, L);
   }
 
   function roll(dt, steer, L, s, size) {
     const across = ball.x / L - centerAt(s), side = Math.sign(across), e = .1 * L, onBank = Math.abs(across) > TRACK - 1;
     const drift = () => ball.vz * (centerAt(s + .5) - centerAt(s - .5) + ball.x / L / GROWTH); // the lip's own sideways speed
-    const ledge = ledges.find(l => l.side === side && s > l.s - 4 && s < l.s + LEDGE - 6);
+    const open = (l, before, after) => l !== spent && s > l.s - before && s < l.s + l.length - after, ledge = rails.find(l => l.side === side && open(l, 4, 14));
     // Slope under the ball, from a small footprint so tiny ridges do not jolt a big ball.
     const sx = (groundAt(ball.x + e, ball.z) - groundAt(ball.x - e, ball.z)) / (2 * e);
     const sz = (groundAt(ball.x, ball.z + e) - groundAt(ball.x, ball.z - e)) / (2 * e);
@@ -301,7 +330,13 @@ export function createRun(levels, random = Math.random) {
     if (ledge && climbing) {
       const out = side * (ball.vx - drift());
       const jump = out ** 2 + (ball.vy + SLOPE * ball.vz) ** 2 - 2 * G * (bank(LIP) - bank(CATCH)) * L * L; // what would be left at the lip, squared
-      if (out > 0 && jump < ((out < STEEP * ball.vz ? HOP : WEAK) * L) ** 2) return grab(ledge, s, L);
+      if (out > 0 && jump < ((out < STEEP * ball.vz ? HOP : WEAK) * L) ** 2) return grab(ledge, s, L, side * out);
+    }
+    const rail = rails.find(l => open(l, 0, 14) && Math.abs(across - l.x) < .7);
+    if (rail && ball.y < onRail(rail, s)[1] + .05 * L && (rail.side ? !ball.grounded && ball.vy < -SLOPE * ball.vz : ball.vy < 4 * L)) {
+      const sideways = ball.vx - drift();
+      if (Math.abs(sideways) < STEEP * ball.vz) return grab(rail, s, L, sideways);
+      if (ball.grounded) { ball.vy += 5 * L; emit('over', {}); } // straight across: a bump
     }
     const wasGrounded = ball.grounded;
     ball.grounded = ball.y <= floor + .02 * L;
@@ -345,11 +380,11 @@ export function createRun(levels, random = Math.random) {
     }
 
     const speed = Math.hypot(ball.vx, ball.vy, ball.vz) || 1e-6;
-    let slow = .004 * (speed / L) ** 2 / (D * size) * L; // air: heavy balls shrug it off
+    let slow = airDrag(speed, L, size);
     if (ball.grounded) {
       // A rolling ball spends 2/7 of the pull of the slope on spin, and rough ground stops small balls.
       ball.vx -= dt * g * nx * up * 2 / 7; ball.vz -= dt * g * nz * up * 2 / 7;
-      slow += g * .05 * Math.sqrt(heaviness(L) / D) / Math.max(.15, size) ** .9 + speed * (pool.drag || 0);
+      slow += groundDrag(L, size) + speed * (pool.drag || 0);
       ball.vz += (pool.boost || 0) * L * dt;
     }
     const keep = Math.max(0, 1 - slow * dt / speed);
@@ -363,7 +398,7 @@ export function createRun(levels, random = Math.random) {
       const out = side * (ball.vx - drift()), home = drift() - side * 1.5 * L;
       if (out > 0 && ball.y < floor + L) {
         const pop = Math.hypot(out, ball.vy + SLOPE * ball.vz);
-        if (ledge && pop < WEAK * L) return grab(ledge, s, L);
+        if (ledge && pop < WEAK * L) return grab(ledge, s, L, side * out);
         ball.vy = pop - SLOPE * ball.vz; ball.vx = home;
         if (pop > 5 * L) emit('air', { pop: pop / L });
       } else ball.vx += (home - ball.vx) * Math.min(1, 12 * dt);

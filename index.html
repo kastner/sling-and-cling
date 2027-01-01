@@ -67,6 +67,13 @@ h1{font-size:clamp(46px,14vw,64px);transform:rotate(-3deg)}
 #combo{position:absolute;left:50%;top:150px;width:148px;margin-left:-74px;border-radius:99px;background:var(--ink);color:#fff;padding:5px 0 6px;overflow:hidden;opacity:0;transition:opacity .2s;font:400 18px/1.2 "Lilita One",sans-serif}
 #combo.on{opacity:1}
 #combo b{position:relative;z-index:1;font-weight:400}
+#balance{left:0;top:0;width:200px;height:100px;margin:-100px 0 0 -100px;overflow:visible;visibility:hidden;transition:none;fill:none;stroke-linecap:round}
+#balance.on{visibility:visible}
+#balance path{stroke:var(--ink);stroke-width:13;stroke-opacity:.85}
+#balance .safe{stroke:#3ddc97;stroke-width:6;stroke-opacity:1}
+#balance circle{fill:#fff;stroke:var(--ink);stroke-width:3.500}
+#balance.risky .safe{stroke:#ffc21a}
+#balance.risky circle{fill:#ff4d6d}
 #combo i{position:absolute;inset:0;background:var(--go);transform-origin:left}
 .inky .ui{filter:grayscale(1)}
 #say{top:calc(var(--top) + 104px);text-align:center;font-size:30px;opacity:0;transform:scale(.7)}
@@ -114,6 +121,7 @@ dialog .sure{background:#c8203f;color:#fff}
 <div id="title" class="ui ready"><h1>Sling & Cling</h1><div id="best"></div><button id="keep" hidden></button></div>
 <div id="shop" class="ui ready"><div id="hint" class="big">Pull back and let go</div><div id="cards"></div></div>
 <div id="hud" class="ui roll"><div id="size"><i></i><b></b></div><div id="meters" class="big"></div><div id="pay"><svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="13" fill="#ffc21a" stroke="#d98a00" stroke-width="4"/></svg><b></b></div><div id="combo"><b></b><i></i></div><div id="trip"><u></u><i></i></div></div>
+<svg id="balance" class="ui roll" viewBox="-60 -60 120 60" aria-hidden="true"><path d="M-46-14A48 48 0 0 1 46-14"/><path class="safe" d="M-23-42A48 48 0 0 1 23-42"/><g><circle cy="-48" r="9"/></g></svg>
 <div id="say" class="ui big" role="status"></div>
 <div id="caught" class="ui big"></div>
 <div id="result" class="ui over"><div id="card"><div id="far" class="big"></div><div id="record">New record!</div><dl id="facts"></dl><p id="why"></p><button id="next"></button></div></div>

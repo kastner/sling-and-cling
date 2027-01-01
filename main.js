@@ -16,7 +16,7 @@ const UP = new THREE.Vector3(0, 1, 0), calm = matchMedia('(prefers-reduced-motio
 // ---------- Saved progress: this browser, plus the artifact's own per-person storage when it has one.
 // A browser that won't store anything gets a save code on screen, also kept in the address so a reload is safe.
 const KEY = 'sling-and-cling';
-let save = { coins: 0, earned: 0, best: 0, haul: 0, runs: 0, stars: 0, laps: 0, air: 0, erased: 0, muted: false, levels: { sling: 0, goo: 0, core: 0, coins: 0 } }, cloud = null, found = null, writing = Promise.resolve();
+let save = { coins: 0, earned: 0, best: 0, haul: 0, runs: 0, stars: 0, laps: 0, air: 0, hops: 0, erased: 0, muted: false, levels: { sling: 0, goo: 0, core: 0, coins: 0 } }, cloud = null, found = null, writing = Promise.resolve();
 let blocked = false;
 const fromCode = kept => counted({ ...save, tries: null, runs: 3, best: 0, ...kept, haul: 0, earned: kept.coins }, true);
 // tries holds the runs each hill took, the current one last. A hill stops counting once it is finished.
@@ -107,7 +107,7 @@ function burst(at, n, colors, { speed = 5, size = .16, life = .8, spread = .4, v
 }
 
 // ---------- Game state
-let mode = 'load', run, stuck, time = 0, pull = 0, aim = 0, drag = null, steer = 0, zone = 0, combo = 0, comboEnd = 0, shake = 0, lift = 0, winning = 0, gate = 0, pulse = 0, soak = 0;
+let mode = 'load', run, stuck, time = 0, pull = 0, aim = 0, drag = null, steer = 0, zone = 0, combo = 0, comboEnd = 0, shake = 0, lift = 0, winning = 0, gate = 0, pulse = 0, soak = 0, tilt = 0;
 const spin = new THREE.Quaternion(), camOffset = new THREE.Vector3(), look = new THREE.Vector3(), ballPos = new THREE.Vector3();
 const seeded = seed => () => { seed = seed + 0x6d2b79f5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 
@@ -116,7 +116,7 @@ function reset() {
   if (found) adopt();
   drag = null; hush();
   run = S.createRun(save.levels, seeded(save.runs * 7919 + 1));
-  stuck = []; bits.length = 0; spin.identity(); pull = aim = steer = combo = zone = lift = winning = gate = 0; core.visible = true; camOffset.set(0, 0, 0);
+  stuck = []; bits.length = 0; spin.identity(); pull = aim = steer = combo = zone = lift = winning = gate = tilt = 0; core.visible = true; camOffset.set(0, 0, 0);
   core.material.color.copy(coreColor.setHex(CORE[S.tier(save.levels.core)])); core.material.emissiveIntensity = 0; sling.setColors(SLING[S.tier(save.levels.sling)]);
   if (save.best) { const z = save.best, x = S.place(S.stepsAt(z), -5)[0]; flag.position.set(x, S.groundAt(x, z), z); flag.scale.setScalar(S.scaleAt(z)); }
   flag.visible = !!save.best;
@@ -189,7 +189,7 @@ function startOver(kept) {
 $('restart').onclick = () => { if (mode === 'ready' && !drag) askAgain(); };
 $('newhill').onclick = () => startOver({ laps: save.laps + 1, tries: [...save.tries, 0] });
 $('erase').onclick = () => {
-  if ($('erase').classList.contains('sure')) return startOver({ earned: 0, runs: 0, stars: 0, laps: 0, air: 0, tries: [0], since: 0, erased: Date.now() });
+  if ($('erase').classList.contains('sure')) return startOver({ earned: 0, runs: 0, stars: 0, laps: 0, air: 0, hops: 0, tries: [0], since: 0, erased: Date.now() });
   $('erase').classList.add('sure'); $('erase').textContent = 'Tap again to erase it all';
 };
 $('again').onclick = e => { if (e.target === $('again') || e.target === $('stay')) $('again').close(); };
@@ -251,13 +251,13 @@ function showResult() {
 }
 $('next').onclick = () => { const won = run.over === 'win'; audio.play('coin'); reset(); if (won) askAgain(); };
 
-// ---------- Input: pull back to launch, then drag left or right to nudge.
+// ---------- Input: pull back to launch, then drag left or right to nudge. On a rail a drag balances and a flick up hops.
 const view = $('view'), keys = {};
 const reach = () => innerWidth * .2;        // a drag this long steers as hard as it goes
 view.onpointerdown = e => {
   if (drag || mode !== 'ready' && mode !== 'roll') return;
   view.setPointerCapture(e.pointerId);
-  drag = { id: e.pointerId, x: e.clientX, y: e.clientY, now: e.clientX, push: 0 };
+  drag = { id: e.pointerId, x: e.clientX, y: e.clientY, now: e.clientX, path: [{ t: e.timeStamp, x: e.clientX, y: e.clientY }] };
 };
 view.onpointermove = e => {
   if (e.pointerId !== drag?.id) return;
@@ -267,17 +267,21 @@ view.onpointermove = e => {
   if (mode === 'roll') {
     steer = clamp(-dx / reach(), -1, 1);
     if (Math.abs(dx) > reach()) drag.x = e.clientX - Math.sign(dx) * reach(); // so turning back answers at once
-    const push = .85 * drag.push;
-    if (push && steer / push < 1) { drag.x -= push * reach(); steer -= push; drag.push = 0; } // easing off the push up the bank: that is the middle from now on
+    drag.path = [...drag.path.filter((p, i, all) => i === all.length - 1 || e.timeStamp - p.t < 120), { t: e.timeStamp, x: e.clientX, y: e.clientY }];
+    const up = drag.path[0].y - e.clientY;
+    if (up > 36 && up > Math.abs(e.clientX - drag.path[0].x)) hop();
   }
 };
 view.onpointerup = e => { if (e.pointerId === drag?.id) { drag = null; steer = 0; if (mode === 'ready') launch(); } };
 view.onpointercancel = view.onlostpointercapture = e => { if (e.pointerId === drag?.id) drag = null; }; // the pull springs back
+// Wherever the thumb is now becomes the middle.
+function recenter() { steer = 0; if (drag) { drag.x = drag.now; drag.path = []; } }
+function hop() { if (run.grind && !run.grind.hop) { run.hop(); recenter(); } }
 function launch() {
   if (pull < .15) return;
   placeBall(0); run.launch(pull, aim); setMode('roll'); if (save.runs < 3) flash('say', 'Drag to nudge the ball', 2600); pull = 0;
 }
-addEventListener('keydown', e => { keys[e.key] = true; if (e.key === ' ' && mode === 'ready' && !document.querySelector('dialog[open]')) { pull = 1; launch(); } });
+addEventListener('keydown', e => { keys[e.key] = true; if (e.key === ' ' || e.key === 'ArrowUp') hop(); if (e.key === ' ' && mode === 'ready' && !document.querySelector('dialog[open]')) { pull = 1; launch(); } });
 addEventListener('keyup', e => { keys[e.key] = false; });
 
 // ---------- What the physics reports, turned into sights and sounds
@@ -310,17 +314,23 @@ const on = {
     audio.play('coin'); if (by > 1) audio.play('gate', { pitch: Math.min(8, by), gain: .7 }); pulse = Math.min(1, hang * .4 + by * .1);
     burst(ballPos, Math.min(140, hang * 40 * by), [0xffd23f, 0xffc21a, 0xffffff], { speed: 9, life: 1, vz: run.ball.vz });
   },
-  grind({ side }) {
-    if (drag) { steer = drag.push = steer * side > .3 ? side : 0; drag.x = drag.now + steer * reach(); } // a push up the bank counts as a full one until it backs off
-    audio.play('clank'); shake = .3; pulse = .35; flash('say', 'Grind!', 900);
+  grind() {
+    recenter();
+    audio.play('clank'); shake = .3; pulse = .35; flash('say', save.hops < 3 ? 'Balance! Flick up to hop' : 'Grind!', save.hops < 3 ? 2200 : 900);
+  },
+  hop() { audio.play('air', { size: .3 }); },
+  hopped({ times: by }) {
+    save.hops++; recenter();
+    audio.play('clank'); audio.play('gate', { pitch: Math.min(8, by * 2), gain: .7 }); shake = .3; pulse = .5; flash('say', `Hop combo ${times(by)}!`, 900);
+    burst(new THREE.Vector3(ballPos.x, ballPos.y - run.ball.r, ballPos.z), 20, [0xff3f9b, 0xffffff, 0xffd23f], { speed: 8, life: .6, vz: run.ball.vz });
   },
   grindend({ how, coins, times: by }) {
-    if (drag) drag.push = 0;
-    const pay = Math.round(coins * bonus()), full = how === 'end';
-    flash('say', `${by > 1 ? `Grind combo ${times(by)}!` : full ? 'Full grind!' : 'Grind!'}${pay ? ` +${short(pay)}` : ''}`, 1400);
-    audio.play('coin'); if (how !== 'in') audio.play('air', { size: .5 });
+    const pay = Math.round(coins * bonus()), fell = how === 'fall', full = how === 'end';
+    flash('say', `${fell ? 'Slipped off!' : by > 1 ? `Grind combo ${times(by)}!` : full ? 'Full grind!' : 'Grind!'}${pay ? ` +${short(pay)}` : ''}`, 1400);
+    audio.play(fell ? 'bump' : 'coin'); if (full) audio.play('air', { size: .5 });
     if (full) { pulse = .6; burst(ballPos, 40, [0xff3f9b, 0xffffff, 0xffd23f], { speed: 9, life: 1, vz: run.ball.vz }); }
   },
+  over() { audio.play('clank', { gain: .5 }); shake = .2; },
   boing() { audio.play('boing'); pulse = .8; flash('say', 'Boing!', 800); },
   pool({ pool }) {
     const p = S.POOLS[pool], b = run.ball;
@@ -341,8 +351,9 @@ function updateRoll(dt) {
   const b = run.ball, L = S.scaleAt(b.z), speed = Math.hypot(b.vx, b.vy, b.vz);
   if (run.hang > S.BIG_AIR) flash('say', `Big air! ${secs(run.hang)}`, 700);
   const { left, chain } = run.air;
-  $('combo').classList.toggle('on', chain > 0);
-  if (chain) { $('combo').firstChild.textContent = `Next trick ${times(run.nextAir())}`; $('combo').lastChild.style.transform = `scaleX(${clamp(left / S.COMBO, 0, 1)})`; }
+  const going = chain > 0 || run.grind?.hops > 0;
+  $('combo').classList.toggle('on', going);
+  if (going) { $('combo').firstChild.textContent = `Next trick ${times(run.nextAir())}`; $('combo').lastChild.style.transform = `scaleX(${run.grind ? 1 : clamp(left / S.COMBO, 0, 1)})`; }
   if (speed > .3 * L) spin.premultiply(q.setFromAxisAngle(v3.set(b.vz, 0, -b.vx).normalize(), Math.min(15, speed / b.r) * (run.grind ? .3 : 1) * dt));
   const now = S.zoneAt(b.z);
   if (now > zone) { zone = now; flash('say', S.ZONES[zone].name, 2200); audio.play('zone'); burst(ballPos, 60, CONFETTI, { speed: 12, life: 1.4, vz: b.vz }); }
@@ -352,8 +363,8 @@ function updateRoll(dt) {
     burst(ballPos, 50, [color, 0xffffff, 0xffd23f], { speed: 12, life: 1.2, vz: b.vz });
   }
   if (b.grounded && !run.grind && speed > 6 * L && Math.random() < dt * 40) burst(new THREE.Vector3(b.x, b.y - b.r * .9, b.z), 1, [run.pool ? S.POOLS[run.pool].color : 0xfff4e0], { speed: 2.5, size: .2, life: .5 });
-  if (run.grind && Math.random() < dt * 60) burst(new THREE.Vector3(b.x, b.y - b.r, b.z), 3, [0xffd23f, 0xffffff, 0xff8a1f], { speed: 6, size: .13, life: .45, spread: .15, vz: b.vz * .5 });
-  audio.roll({ speed: clamp(speed / L / 30, 0, 1), size: clamp(S.stepsAt(b.z) / 1800, 0, 1), surface: S.ZONES[zone].surface, air: !b.grounded, grind: run.grind?.time });
+  if (run.grind && b.grounded && Math.random() < dt * 60) burst(new THREE.Vector3(b.x, b.y - b.r, b.z), 3, [0xffd23f, 0xffffff, 0xff8a1f], { speed: 6, size: .13, life: .45, spread: .15, vz: b.vz * .5 });
+  audio.roll({ speed: clamp(speed / L / 30, 0, 1), size: clamp(S.stepsAt(b.z) / 1800, 0, 1), surface: S.ZONES[zone].surface, air: !b.grounded, grind: b.grounded && run.grind?.time });
   $('meters').textContent = meters(run.distance);
   $('size').lastChild.textContent = girth(b.r); $('pay').lastChild.textContent = short(S.payout(run, bonus()));
   $('trip').lastChild.style.bottom = tripShare(b.z);
@@ -460,13 +471,26 @@ function moveCamera(dt, L) {
   if (!calm) camera.position.add(look.set(Math.sin(time * 61), Math.sin(time * 73), 0).multiplyScalar(shake * .35 * L));
   look.copy(ballPos).add(v3.set(Math.sin(heading) * 5 * L, mode === 'over' || mode === 'win' ? 0 : -.1 * L, Math.cos(heading) * 5 * L));
   camera.lookAt(look);
-  if (!rolling) camera.rotateZ(aim * .16);  // lean into it
+  tilt = damp(tilt, run.grind && !calm ? run.grind.lean : 0, 10, dt);
+  camera.rotateZ(rolling ? tilt * .16 : aim * .16);  // lean into it
   camera.fov = damp(camera.fov, 60 + clamp(speed, 0, 40) * .45, 4, dt);
   camera.near = .25 * L; camera.far = 420 * L; camera.updateProjectionMatrix();
 
   sun.target.position.copy(ballPos).add(v3.set(0, 0, 9 * L)); sun.position.copy(sun.target.position).add(v3.set(16 * L, 34 * L, -12 * L));
   const c = sun.shadow.camera; c.left = c.bottom = -20 * L; c.right = c.top = 20 * L; c.near = 2 * L; c.far = 90 * L; c.updateProjectionMatrix();
   sun.shadow.normalBias = .04 * L;
+}
+
+// An arc over the ball with a dot that slides toward the side it is tipping to.
+function showBalance() {
+  const r = mode === 'roll' && run.grind;
+  $('balance').classList.toggle('on', !!r);
+  if (!r) return;
+  camera.updateMatrixWorld();
+  const at = v3.copy(ballPos).setY(ballPos.y + run.ball.r).project(camera);
+  $('balance').style.transform = `translate(${(at.x + 1) / 2 * innerWidth}px,${(1 - at.y) / 2 * innerHeight - 4}px)`;
+  $('balance').lastChild.setAttribute('transform', `rotate(${-73 * clamp(r.lean, -1, 1)})`);
+  $('balance').classList.toggle('risky', Math.abs(r.lean) > .5);
 }
 
 let sharpness = Math.min(devicePixelRatio, 2), pace = 16;
@@ -487,7 +511,7 @@ function frame(dt) {
   document.body.classList.toggle('pulling', mode === 'ready' && pull > .05);
   if (time % .12 < dt) $('size').firstChild.style.transform = '';
   const L = placeBall(dt), b = run.ball, speed = mode === 'roll' ? Math.hypot(b.vx, b.vz) / L : 0;
-  drawThings(dt, L); moveCamera(dt, L);
+  drawThings(dt, L); moveCamera(dt, L); showBalance();
   sun.color.copy(world.update(b.z, camera, time)); finish.update(b.z, camera, time, winning, save.stars);
   pulse = damp(pulse, 0, 7, dt);
   const queasy = run.queasy * (calm ? .2 : 1);

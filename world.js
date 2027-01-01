@@ -1,9 +1,9 @@
 // The hill, its landmarks and the sky. Everything is laid out in the track coordinates of sim.js.
 import * as THREE from 'three';
-import { LEDGE, LIP, RAIL, ZONES, ZONE_LENGTH, POOLS, bank, ledges, featureAt, featureIndex, groundAt, place, scaleAt, stepsAt, zAt, zoneAt } from './sim.js';
+import { LIP, RAIL, ZONES, ZONE_LENGTH, POOLS, bank, rails, featureAt, featureIndex, groundAt, place, scaleAt, stepsAt, zAt, zoneAt } from './sim.js';
 import { buildModel } from './models.js';
 
-const CHUNK = 12, BEHIND = 2, AHEAD = 11, TILE = 16;
+const { clamp } = THREE.MathUtils, CHUNK = 12, BEHIND = 2, AHEAD = 11, TILE = 16;
 const LOOK = [ // sky top, horizon (also the fog), sunlight, stars showing
   [0x3fa9f5, 0xd8f3ff, 0xfff3dd, 0], [0x4cc3e8, 0xe9ffd9, 0xfff6cf, 0], [0x5b8df0, 0xffe3ee, 0xfff0e0, 0], [0xff9a5c, 0xffe9a8, 0xffe2b0, 0],
   [0x7a5be0, 0xffc2d9, 0xffdcd0, .15], [0x1f9fc4, 0xc9fff2, 0xffffff, 0], [0x1c1147, 0x8b4fc9, 0xf3dcff, 1],
@@ -115,8 +115,8 @@ export function createWorld(scene) {
   const ground = surface => grounds[surface] ||= new THREE.MeshLambertMaterial({ map: groundTexture(surface), flatShading: true });
   const poolMaterial = type => pools[type] ||= new THREE.MeshPhongMaterial({ color: POOLS[type].color, emissive: POOLS[type].color, emissiveIntensity: .25, specular: 0xffffff, shininess: 60, side: THREE.DoubleSide, transparent: true, opacity: .92 });
   const rampMaterial = new THREE.MeshLambertMaterial({ map: chevrons(), side: THREE.DoubleSide });
-  const trailMaterial = new THREE.MeshLambertMaterial({ map: chevrons('#ffffff', '#ff3f9b', 6), side: THREE.DoubleSide });
-  const railMaterial = new THREE.MeshPhongMaterial({ map: chevrons('#ffffff', '#ff3f9b', LEDGE / 2), emissive: 0xff3f9b, emissiveIntensity: .2, specular: 0xffffff, shininess: 90, side: THREE.DoubleSide });
+  const railMaterial = new THREE.MeshPhongMaterial({ map: chevrons('#ffffff', '#ff3f9b', 8), emissive: 0xff3f9b, emissiveIntensity: .2, specular: 0xffffff, shininess: 90, side: THREE.DoubleSide });
+  const footMaterial = new THREE.MeshLambertMaterial({ color: 0x6a3fb0, side: THREE.DoubleSide, flatShading: true });
 
   const landmark = {
     pool: (f, z0) => new THREE.Mesh(drape(22, 3, (i, j) => {
@@ -126,12 +126,17 @@ export function createWorld(scene) {
     ramp: (f, z0) => new THREE.Mesh(drape(6, 8, (i, j) => [f.s + j * .98, f.x + (i / 3 - 1) * (f.r - .5), .05], z0, true), rampMaterial),
   };
 
-  // A ledge is a rail along the lip, tapered at both ends, with a trail of arrows leading up the bank to it.
-  const rail = (l, z0) => new THREE.Mesh(drape(8, LEDGE * 2, (i, j) => {
-    const a = i / 8 * Math.PI * 2, r = RAIL * Math.min(1, j / 3, (LEDGE * 2 - j) / 3), x = l.side * LIP + Math.cos(a) * r;
-    return [l.s + j / 2, x, bank(LIP) - bank(x) + Math.sin(a) * r];
-  }, z0, true), railMaterial);
-  const trail = (l, z0) => new THREE.Mesh(drape(4, 28, (i, j) => [l.s - 11 + j / 2, l.side * (2 + 6.3 * j / 28) + (i / 2 - 1) * .9, .09], z0, true), trailMaterial);
+  // A rail is a tube, tapered at both ends. The ones on the track stand on a low wall.
+  const rail = (l, z0, from, to) => {
+    const n = Math.ceil((to - from) * 2), at = j => from + (to - from) * j / n, taper = j => clamp(Math.min(at(j) - l.s, l.s + l.length - at(j)) / 1.5, 0, 1);
+    const lay = x => l.side ? bank(LIP) - bank(x) : 0;
+    const tube = new THREE.Mesh(drape(8, n, (i, j) => {
+      const a = i / 8 * Math.PI * 2, r = RAIL * taper(j), x = l.x + Math.cos(a) * r;
+      return [at(j), x, lay(x) + l.h * taper(j) + Math.sin(a) * r];
+    }, z0), railMaterial);
+    if (l.side) return [tube];
+    return [tube, new THREE.Mesh(drape(3, n, (i, j) => [at(j), l.x + (i < 2 ? -.17 : .17), i % 3 ? l.h * taper(j) : 0], z0), footMaterial)];
+  };
 
   function build(c) {
     const s0 = c * CHUNK, z0 = zAt(s0), group = new THREE.Group();
@@ -139,8 +144,10 @@ export function createWorld(scene) {
     group.add(sheet);
     const i = featureIndex(s0), f = [featureAt(i), featureAt(i + 1)].find(f => f && f.s >= s0 && f.s < s0 + CHUNK);
     if (landmark[f?.kind]) group.add(landmark[f.kind](f, z0));
-    const l = ledges.find(l => Math.floor((l.s + LEDGE / 2) / CHUNK) === c); // its middle, so it isn't cleared away while in use
-    if (l) group.add(rail(l, z0), trail(l, z0));
+    for (const l of rails) {
+      const from = Math.max(l.s, s0), to = Math.min(l.s + l.length, s0 + CHUNK);
+      if (to > from) group.add(...rail(l, z0, from, to));
+    }
     group.traverse(m => { m.receiveShadow = true; });
     group.position.set(0, groundAt(0, z0), z0);
     group.userData.own = group.children.filter(m => m.isMesh).map(m => m.geometry);
