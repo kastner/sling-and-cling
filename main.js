@@ -355,7 +355,7 @@ function updateRoll(dt) {
   if (run.hang > S.BIG_AIR) flash('say', `Big air! ${secs(run.hang)}`, 700);
   const { left, chain } = run.air;
   $('combo').classList.toggle('on', chain > 0);
-  if (chain) { $('combo').firstChild.textContent = `Next trick ${times(run.nextAir())}`; $('combo').lastChild.style.transform = `scaleX(${run.grind ? 1 : clamp(left / S.COMBO, 0, 1)})`; }
+  if (chain) { $('combo').firstChild.textContent = `Combo ${times(run.nextAir())}`; $('combo').lastChild.style.transform = `scaleX(${run.grind ? 1 : clamp(left / S.COMBO, 0, 1)})`; }
   if (speed > .3 * L) spin.premultiply(q.setFromAxisAngle(v3.set(b.vz, 0, -b.vx).normalize(), Math.min(15, speed / b.r) * (run.grind ? .3 : 1) * dt));
   const now = S.zoneAt(b.z);
   if (now > zone) { zone = now; flash('say', S.ZONES[zone].name, 2200); audio.play('zone'); burst(ballPos, 60, CONFETTI, { speed: 12, life: 1.4, vz: b.vz }); }
