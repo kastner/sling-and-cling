@@ -210,11 +210,16 @@ export function createRun(levels, random = Math.random) {
     run.hang = 0; run.tricks.last = '';
   }
   function lose() { run.air.chain = run.air.grabs = run.air.left = 0; run.tricks.done = {}; run.tricks.last = ''; }
-  // A swipe in the air, if there is time for one and the last is a blink ago. It pays at once, half as much each time it is repeated in a combo.
-  run.trick = way => {
-    const { grind, air, tricks } = run, L = scaleAt(ball.z);
+  // Past the sling, in the air for a little longer, and a blink after the last trick.
+  run.canTrick = () => {
+    const { grind } = run, L = scaleAt(ball.z);
     const up = grind ? grind.up : (ball.y - ball.r - groundAt(ball.x, ball.z)) / L, rise = grind ? grind.rise : (ball.vy + SLOPE * ball.vz) / L;
-    if (ball.grounded || ball.z < 0 || clock < tricks.at + .08 || rise + Math.sqrt(Math.max(0, rise * rise + 2 * G * up)) < (grind ? .1 : .2) * G) return false;
+    return !ball.grounded && ball.z > 0 && clock > run.tricks.at + .08 && rise + Math.sqrt(Math.max(0, rise * rise + 2 * G * up)) > (grind ? .1 : .2) * G;
+  };
+  // A swipe in the air. It pays at once, half as much each time it is repeated in a combo.
+  run.trick = way => {
+    if (!run.canTrick()) return false;
+    const { air, tricks } = run, L = scaleAt(ball.z);
     const key = TRICKS[tricks.last + way] ? tricks.last + way : way, again = tricks.done[key] || 0, times = run.nextAir(), coins = airPay(.25 * key.length, L) * times / 2 ** again;
     tricks.at = clock; tricks.last = key.length > 1 ? '' : way; tricks.done[key] = again + 1; tricks.count++; tricks.coins += coins;
     air.left = COMBO; air.best = Math.max(air.best, times);
@@ -241,7 +246,7 @@ export function createRun(levels, random = Math.random) {
       ball.r = Math.cbrt(ball.volume / 4.19);
       cell.splice(k, 1);
       run.picked++; run.haul += worth(o);
-      if (run.air.left > 0) { run.air.grabs++; if (!run.grind) run.air.left = Math.min(COMBO, run.air.left + GRAB_TIME); }
+      if (run.air.chain) { run.air.grabs++; if (!run.grind) run.air.left = Math.min(COMBO, run.air.left + GRAB_TIME); }
       if (!run.biggest || o.r > run.biggest.r) run.biggest = o;
       emit('stick', { thing: o, share: o.r / ball.r });
       return;

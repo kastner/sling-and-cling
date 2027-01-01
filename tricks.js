@@ -1,8 +1,7 @@
 // Everything the ball can do in the air, by swipe: up, down, left, right, or one right after another. Data only.
 // At the height of the trick the ball is stretched to `size` (across, up, along), what is stuck to it is flung `out`
 // by that many radii, and a `ring` flattens that into a disc. `spin` is whole turns about each axis.
-const ROUND = [1, 1, 1], STILL = [0, 0, 0];
-const trick = (name, { size = ROUND, out = 0, ring = 0, spin = STILL }) => ({ name, size, out, ring, spin });
+const trick = (name, shape) => ({ name, size: [1, 1, 1], out: 0, ring: 0, spin: [0, 0, 0], ...shape });
 export const TRICKS = {
   U:  trick('Puffer Fish', { size: [1.3, 1.3, 1.3], out: .5 }),
   D:  trick('Pancake', { size: [1.5, .35, 1.5] }),

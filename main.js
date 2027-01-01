@@ -268,20 +268,20 @@ view.onpointerdown = e => {
 };
 view.onpointermove = e => {
   if (e.pointerId !== drag?.id) return;
-  const { last, stroke } = drag, x = e.clientX - last.clientX, y = e.clientY - last.clientY, riding = mode === 'roll' && run.grind && run.ball.grounded;
-  if (riding && !stroke.done && Math.abs(x) > Math.abs(y)) { run.nudge(-x / reach()); stroke.done = !run.grind; } // the thumb moves the dot, but flicking up does not
-  if (riding || stroke.done) drag.x = e.clientX; // the rest of a swipe does not steer
+  // A swipe is the thumb going fast, one way, for 30 pixels. Slowing down, resting or turning starts another.
+  const { last, stroke } = drag, x = e.clientX - last.clientX, y = e.clientY - last.clientY, far = Math.hypot(x, y), gap = e.timeStamp - last.timeStamp;
+  const slow = far < .3 * Math.min(30, gap), turned = gap > 80 || x * stroke.x + y * stroke.y < .5 * far * Math.hypot(stroke.x, stroke.y);
+  if (slow) drag.stroke = { x: 0, y: 0 }; else if (turned) drag.stroke = { x, y }; else { stroke.x += x; stroke.y += y; }
+  const s = drag.stroke, wide = Math.abs(s.x) > Math.abs(s.y), riding = mode === 'roll' && run.grind && run.ball.grounded;
+  if (riding && !s.done && (slow || wide)) { run.nudge(-x / reach()); s.done = !run.grind; } // the thumb moves the dot, but flicking up does not
+  if (riding || s.done) drag.x = e.clientX;    // the rest of a swipe does not steer
   const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
   drag.last = e;
   if (mode === 'ready') { const was = pull; pull = clamp(dy / (innerHeight * .26), 0, 1); aim = clamp(dx / (innerWidth * .45), -1, 1) * .55; if (Math.abs(pull - was) > .012) audio.play('stretch', { pitch: pull }); }
   if (mode === 'roll') {
     steer = clamp(-dx / reach(), -1, 1);
     if (Math.abs(dx) > reach()) drag.x = e.clientX - Math.sign(dx) * reach(); // so turning back answers at once
-    // A swipe is the thumb going fast, one way, for 30 pixels. Slowing down or turning starts another.
-    const far = Math.hypot(x, y), slow = far < .3 * (e.timeStamp - last.timeStamp), turned = x * stroke.x + y * stroke.y < .5 * far * Math.hypot(stroke.x, stroke.y);
-    if (slow || turned) drag.stroke = { x, y }; else { stroke.x += x; stroke.y += y; }
-    const s = drag.stroke, wide = Math.abs(s.x) > Math.abs(s.y);
-    if (!slow && !s.done && Math.hypot(s.x, s.y) > 30) s.done = swipe(wide ? s.x < 0 ? 'L' : 'R' : s.y < 0 ? 'U' : 'D');
+    if (!s.done && Math.hypot(s.x, s.y) > 30) s.done = swipe(wide ? s.x < 0 ? 'L' : 'R' : s.y < 0 ? 'U' : 'D');
   }
 };
 view.onpointerup = e => { view.onpointermove(e); if (e.pointerId === drag?.id) { drag = null; steer = 0; if (mode === 'ready') launch(); } };
@@ -337,12 +337,12 @@ const on = {
     recenter();
     audio.play('clank'); shake = .3; pulse = .35; flash('say', save.hops > 2 ? 'Grind!' : run.grinds.count % 2 ? 'Flick up to hop!' : 'Keep the dot centered!', save.hops > 2 ? 900 : 2200);
   },
-  hop() { audio.play('air', { size: .3 }); if (save.tricks.length < 3) flash('say', 'Swipe for a trick!', 900); },
+  hop() { audio.play('air', { size: .3 }); },
   trick({ key, coins }) {
-    const pay = Math.round(coins * bonus()), { name } = TRICKS[key];
+    const pay = Math.round(coins * bonus());
     act = { ...TRICKS[key], from: time, long: key.length > 1 ? .6 : .45 };
     if (!save.tricks.includes(key)) save.tricks = [...save.tricks, key];
-    flash('say', `${name}!${pay ? ` +${short(pay)}` : ''}`, 1000);
+    flash('say', `${act.name}!${pay ? ` +${short(pay)}` : ''}`, 1000);
     audio.play('air', { size: .7 }); audio.play('gate', { pitch: Math.min(8, run.air.chain), gain: .6 }); pulse = .35;
     burst(ballPos, key.length * 14, CONFETTI, { speed: 8, life: .7, vz: run.ball.vz });
   },
@@ -376,8 +376,8 @@ function updateRoll(dt) {
   for (let i = 0; i < n && !run.over; i++) run.step(dt / n, steer);
   for (const e of run.events.splice(0)) on[e.type](e);
   const b = run.ball, L = S.scaleAt(b.z), speed = Math.hypot(b.vx, b.vy, b.vz);
-  const novice = save.tricks.length < 3;
-  if (run.hang > (novice ? .25 : S.BIG_AIR) && !act) flash('say', novice ? 'Swipe for a trick!' : `Big air! ${secs(run.hang)}`, 700);
+  if (save.tricks.length < 3 && (run.grind || run.hang > .25) && run.canTrick() && !act) flash('say', 'Swipe for a trick!', 700);
+  else if (run.hang > S.BIG_AIR && !act) flash('say', `Big air! ${secs(run.hang)}`, 700);
   const { left, chain } = run.air;
   $('combo').classList.toggle('on', chain > 0);
   if (chain) { $('combo').firstChild.textContent = `Combo ${times(run.nextAir())}`; $('combo').lastChild.style.transform = `scaleX(${run.grind ? 1 : clamp(left / S.COMBO, 0, 1)})`; }
