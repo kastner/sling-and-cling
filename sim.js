@@ -151,7 +151,7 @@ export const slingSpeed = level => 16 + 2.1 * early(level);
 export function createRun(levels, random = Math.random) {
   const r = startRadius(levels.core), D = density(levels.core), v0 = groundAt(0, 0);
   const ball = { x: 0, y: v0 + r, z: 0, vx: 0, vy: 0, vz: 0, r, volume: volumeOf(r), stuff: volumeOf(r), grounded: true };
-  const run = { ball, items: new Map(), loose: [], events: [], distance: 0, picked: 0, haul: 0, hang: 0, air: { count: 0, coins: 0, longest: 0, best: 0, chain: 0, grabs: 0, left: 0 }, grind: null, grinds: { count: 0, coins: 0 }, tricks: { count: 0, coins: 0, last: '', done: {}, at: 0 }, biggest: null, over: null, queasy: 0, ink: 0, sticky: 0, pool: null, bumped: null };
+  const run = { ball, items: new Map(), loose: [], events: [], distance: 0, picked: 0, haul: 0, hang: 0, air: { count: 0, coins: 0, longest: 0, best: 0, chain: 0, grabs: 0, left: 0 }, grind: null, grinds: { count: 0, coins: 0 }, tricks: { count: 0, coins: 0, last: '', done: {}, at: 0, sticky: 0 }, biggest: null, over: null, queasy: 0, ink: 0, sticky: 0, pool: null, bumped: null };
   let stall = 0, clock = 0, lastBand = -1, spent = null;
 
   // Things that suit a world of scale L, chosen by size as a share of L.
@@ -163,10 +163,11 @@ export function createRun(levels, random = Math.random) {
   function spawn(cell, item, s, x, lift = 0) {
     if (!item) return;
     const [wx, wz] = place(s, x), size = item.r * (.85 + .3 * random()), reach = size * item.foot, L = scaleAt(wz), f = featureAt(featureIndex(s));
-    if (f?.kind === 'ramp' && item.r > .4 * L && s > f.s - 8 && s < f.s + RAMP_LENGTH + 2 && Math.abs(x - f.x) < f.r + reach / L) return; // nor blocks a ramp
+    if (f?.kind === 'ramp' && item.r > .4 * L && s > f.s - 8 && s - reach / L < f.s + RAMP_LENGTH + 1 && Math.abs(x - f.x) < f.r + reach / L) return; // nor blocks a ramp
     if (!lift && rails.some(l => s > l.s - 4 && s < l.s + l.length + 2 && Math.abs(x - l.x) < reach / L + (item.r > .5 * L ? 1.9 : .4))) return; // nothing big leans on a rail, and nothing is buried in one
     if (cell.some(o => Math.hypot(o.x - wx, o.z - wz) < o.reach + reach)) return;
-    cell.push({ ...thing(item, size, wx, wz, random() * 6.28), y: groundAt(wx, wz) + lift * L });
+    const o = thing(item, size, wx, wz, random() * 6.28);
+    o.y += lift * L; cell.push(o);
   }
   const thing = (item, r, x, z, yaw) => ({ item, r, x, y: groundAt(x, z), z, yaw, reach: r * item.foot, volume: volumeOf(r, item.foot), wobble: 0 });
   function fillCell(i) {
@@ -217,8 +218,8 @@ export function createRun(levels, random = Math.random) {
     const up = grind ? grind.up : (ball.y - ball.r - groundAt(ball.x, ball.z)) / L, rise = grind ? grind.rise : (ball.vy + SLOPE * ball.vz) / L;
     return !ball.grounded && ball.z > 0 && clock > run.tricks.at + .08 && rise + Math.sqrt(Math.max(0, rise * rise + 2 * G * up)) > (grind ? .1 : .2) * G;
   };
-  // A swipe in the air. It pays at once, half as much each time it is repeated in a combo. It also whips up the goo,
-  // as time in the air is time not growing.
+  // A swipe in the air. It pays at once, half as much each time it is repeated in a combo. It also whips up
+  // the goo, less each time too, as time in the air is time not growing.
   run.trick = way => {
     if (!run.canTrick()) return false;
     const { air, tricks } = run, L = scaleAt(ball.z);
@@ -226,14 +227,14 @@ export function createRun(levels, random = Math.random) {
     tricks.at = clock; tricks.last = key.length > 1 ? '' : way; tricks.done[key] = again + 1; tricks.count++; tricks.coins += coins;
     air.left = COMBO; air.best = Math.max(air.best, times);
     if (!again && key.length > 1) air.chain++;
-    run.stickiness = run.sticky > 0 ? Math.max(run.stickiness, 2.5) : 2.5; run.sticky = Math.min(5, Math.max(0, run.sticky) + .8 * key.length);
+    tricks.sticky = Math.min(clock + 5, Math.max(clock, tricks.sticky) + .8 * key.length / 2 ** again);
     emit('trick', { key, coins });
     return true;
   };
   const emit = (type, data) => run.events.push({ type, ...data });
   function fling(thing, vx, vy, vz) { run.loose.push({ ...thing, vx, vy, vz, spin: random() * 12 - 6, life: 2.5 }); }
 
-  run.holds = o => o.volume * o.item.dens * heaviness(ball.r) <= goo(levels.goo) * (run.sticky > 0 ? run.stickiness : 1) * ball.volume;
+  run.holds = o => o.volume * o.item.dens * heaviness(ball.r) <= goo(levels.goo) * Math.max(run.sticky > 0 ? run.stickiness : 1, clock < run.tricks.sticky ? 2.5 : 1) * ball.volume;
 
   function touch(cell, k, L) {
     const o = cell[k], top = Math.max(o.y + o.reach, o.y + 2 * o.r - o.reach);
@@ -385,7 +386,7 @@ export function createRun(levels, random = Math.random) {
       emit('pool', { pool: inPool });
     }
     run.pool = inPool;
-    const pool = inPool ? POOLS[inPool] : {}, ramp = ball.grounded && f?.kind === 'ramp' && s > f.s && s < f.s + RAMP_LENGTH && Math.abs(across - f.x) < f.r;
+    const pool = POOLS[inPool], ramp = ball.grounded && f?.kind === 'ramp' && s > f.s && s < f.s + RAMP_LENGTH && Math.abs(across - f.x) < f.r;
 
     if (f?.kind === 'band' && Math.abs(across - f.x) < f.r && s > f.s && s < f.s + 3 && lastBand !== f.s && ball.y - ball.r < groundAt(ball.x, ball.z) + 2 * L) {
       lastBand = f.s;
@@ -399,8 +400,8 @@ export function createRun(levels, random = Math.random) {
     if (ball.grounded) {
       // A rolling ball spends 2/7 of the pull of the slope on spin, and rough ground stops small balls.
       ball.vx -= dt * g * nx * up * 2 / 7; ball.vz -= dt * g * nz * up * 2 / 7;
-      slow += groundDrag(L, size) + speed * (pool.drag || 0);
-      ball.vz += (ramp ? 30 : pool.boost || 0) * L * dt;
+      slow += groundDrag(L, size) + speed * (pool?.drag || 0);
+      ball.vz += (ramp ? 30 : pool?.boost || 0) * L * dt;
     }
     const keep = Math.max(0, 1 - slow * dt / speed);
     ball.vx *= keep; ball.vy *= keep; ball.vz *= keep;
@@ -411,7 +412,7 @@ export function createRun(levels, random = Math.random) {
 
     if (Math.abs(across) > LIP) {          // off the lip: outward speed turns into height, then the ball drops back in
       const out = side * (ball.vx - drift()), home = drift() - side * 1.5 * L;
-      if (out > 0 && ball.y < floor + L) {
+      if (out > 0 && ball.y < floor + L && ball.vy + SLOPE * ball.vz > 0) { // not while dropping in from a jump
         const pop = Math.hypot(out, ball.vy + SLOPE * ball.vz);
         ball.vy = pop - SLOPE * ball.vz; ball.vx = home;
         if (pop > 5 * L) emit('air', { pop: pop / L });
