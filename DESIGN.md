@@ -9,7 +9,7 @@ An ink puddle turns the picture into a pen drawing and the music into a silent m
 The banks are a halfpipe: outward speed turns into height at the lip and comes back on the way down.
 Striped rails to grind lie along the lip at the bends and down the middle of the track. Nothing leads up to them: line the ball up at a
 shallow angle, or land on one, and the goo takes hold. Come at the lip steeply and the ball jumps, cross a middle rail steeply and it bumps over.
-On a rail the ball starts level and tips the way it was moving, more and more, shown by a dot on an arc above it. The thumb moves the dot directly: swipe away from the fall. Flick up to hop, and landing back on the rail
+On a rail the ball tips back toward the side it came from, slowly in the green part of the arc above it and faster past that. The thumb moves the dot directly: swipe away from the fall. Flick up to hop, and landing back on the rail
 raises the combo, but the ball keeps tipping in the air. Falling off ends the combo, riding to the end adds to it. Rails have a line of small things to roll up. A combo tops out at x10.
 Things get bigger the farther you go, from buttons to moons. The hill ends at a finish line, and the ball
 flies off the last ramp to become a star. Runs end when momentum does.

@@ -94,6 +94,7 @@ export const RAIL = .26;                   // how thick a rail is, in steps
 const STEEP = Math.tan(20 * Math.PI / 180); // come at one more sideways than this and the ball jumps, or bumps over
 const PACE = 6;                            // a grind never goes slower than this, in steps a second
 const GRIND_PAY = .6;                      // coins for each step ground, times L
+export const CALM = .4;                    // tipping less than this is the green part of the arc
 const TIP = .6;                            // how far to the side a ball about to fall hangs, in steps
 const bend = s => centerAt(s + 4) - 2 * centerAt(s) + centerAt(s - 4);
 function findRails() {
@@ -261,11 +262,11 @@ export function createRun(levels, random = Math.random) {
 
   // Where the middle of the ball is when it sits on a rail. On the lip a big ball sits a little higher, about where the bank would hold it.
   const onRail = (l, s) => { const [x, z] = place(s, l.x), L = scaleAt(z); return [x, groundAt(x, z) + ball.r + (l.side ? clamp(.3 * ball.r, RAIL * L, .5 * L) : 2 * RAIL * L), z]; };
-  // The ball glides onto the rail from where it was. It starts out level, and tips the way it was moving: onto a wall, outward.
+  // The ball glides onto the rail from where it was. It tips back toward the side it came from: on a wall, down into the pipe.
   // lean is the balance, and off it goes at 1 or -1. dx and dy are what is left of the glide, up and aside are the hop, in steps.
-  function grab(rail, s, L, sideways) {
+  function grab(rail, s, L) {
     landed(L);
-    const [x, y] = onRail(rail, s), lean = .1 * (Math.sign(sideways) || 1);
+    const [x, y] = onRail(rail, s), lean = .2 * (Math.sign(ball.x - x) || 1);
     run.grind = { rail, dx: (ball.x - x) / L - TIP * lean, dy: (ball.y - y) / L, up: 0, rise: 0, aside: 0, lean, time: 0, coins: 0 };
     ball.grounded = true;
     emit('grind', {});
@@ -294,8 +295,8 @@ export function createRun(levels, random = Math.random) {
     const next = stepsAt(ball.z), [x, y] = onRail(rail, next), Lnow = scaleAt(ball.z);
     r.time += dt; r.dx *= Math.exp(-9 * dt); r.dy *= Math.exp(-9 * dt);
     r.coins += (Math.min(next, end) - s) * GRIND_PAY * L;
-    // It wants to tip farther the way it already does, faster the longer it goes on, and in the air too.
-    r.lean += Math.min(1, 2 * r.time) * Math.min(2.2, 1.4 + .2 * r.time) * r.lean * dt;
+    // It wants to tip farther the way it already does, faster the longer it goes on, and in the air too. Near the middle it is calm.
+    r.lean += Math.min(1, 2 * r.time) * Math.min(2.2, 1.4 + .2 * r.time) * (Math.abs(r.lean) < CALM ? .4 : 1) * r.lean * dt;
     if (ball.grounded) r.lean += 2.5 * steer * dt; // the arrow keys
     else {                                 // a small slip of the thumb does not steer a hop off, a real drag does
       r.rise -= G * dt; r.up += r.rise * dt; r.aside += steer ** 3 * 8 * dt;
@@ -326,7 +327,7 @@ export function createRun(levels, random = Math.random) {
     const sideways = ball.vx - drift(), rising = ball.vy + SLOPE * ball.vz;
     const rail = rails.find(l => l !== spent && s > l.s && s < l.s + l.length - 2 && Math.abs(across - l.x) < (l.side && ball.grounded ? 1.2 : .7));
     if (rail && ball.y < onRail(rail, s)[1] + .05 * L && (ball.grounded ? rail.side * sideways >= 0 : rising < (rail.side ? 0 : 4 * L))) {
-      if (Math.abs(sideways) < STEEP * ball.vz) return grab(rail, s, L, sideways);
+      if (Math.abs(sideways) < STEEP * ball.vz) return grab(rail, s, L);
       if (!rail.side && ball.grounded) { spent = rail; ball.vy += 5 * L; emit('over', {}); } // straight across: a bump
     }
     const wasGrounded = ball.grounded;

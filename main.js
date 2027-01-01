@@ -491,7 +491,7 @@ function showBalance() {
   const at = v3.copy(ballPos).setY(ballPos.y + run.ball.r).project(camera);
   $('balance').style.transform = `translate(${(at.x + 1) / 2 * innerWidth}px,${(1 - at.y) / 2 * innerHeight - 4}px)`;
   $('balance').lastChild.setAttribute('transform', `rotate(${-73 * clamp(r.lean, -1, 1)})`);
-  $('balance').classList.toggle('risky', Math.abs(r.lean) > .4);
+  $('balance').classList.toggle('risky', Math.abs(r.lean) > S.CALM);
 }
 
 let sharpness = Math.min(devicePixelRatio, 2), pace = 16;
