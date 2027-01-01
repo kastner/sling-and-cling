@@ -30,8 +30,8 @@ body.pulling .ready,body:not([data-mode=ready]) .ready,body:not([data-mode=roll]
 .pill{background:#fff;border-radius:99px;height:44px;padding:0 16px 0 6px;display:flex;align-items:center;gap:8px;font:400 23px/1 "Lilita One",sans-serif}
 .pill svg{width:32px;height:32px}
 #bar>span{display:flex;gap:10px}
-#mute,#restart,#tricks{pointer-events:auto;width:44px;height:44px;border-radius:50%;background:#fff;display:grid;place-items:center}
-#mute svg,#restart svg,#tricks svg{width:24px;height:24px;fill:none;stroke:var(--ink);stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+#bar button{pointer-events:auto;width:44px;height:44px;border-radius:50%;background:#fff;display:grid;place-items:center}
+#bar button svg{width:24px;height:24px;fill:none;stroke:var(--ink);stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
 #mute[aria-pressed=true] .on,#mute[aria-pressed=false] .off{display:none}
 #restart.glow{background:var(--sun);animation:glow 1.4s ease-in-out infinite}
 @keyframes glow{50%{box-shadow:0 0 0 7px #ffd23f66}}

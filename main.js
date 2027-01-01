@@ -270,7 +270,8 @@ view.onpointerdown = e => {
 };
 view.onpointermove = e => {
   if (e.pointerId !== drag?.id) return;
-  if (mode === 'roll' && run.grind && run.ball.grounded) { run.nudge((drag.last.clientX - e.clientX) / reach()); drag.x = e.clientX; } // on a rail the thumb moves the dot, and only while it moves
+  if (mode === 'roll' && run.grind && run.ball.grounded) { run.nudge((drag.last.clientX - e.clientX) / reach()); drag.x = e.clientX; drag.stroke.done ||= !run.grind; } // on a rail the thumb moves the dot, and only while it moves
+  if (drag.stroke.done) drag.x = e.clientX;    // the rest of a swipe does not steer
   const { last, stroke } = drag, dx = e.clientX - drag.x, dy = e.clientY - drag.y;
   drag.last = e;
   if (mode === 'ready') { const was = pull; pull = clamp(dy / (innerHeight * .26), 0, 1); aim = clamp(dx / (innerWidth * .45), -1, 1) * .55; if (Math.abs(pull - was) > .012) audio.play('stretch', { pitch: pull }); }
@@ -285,7 +286,7 @@ view.onpointermove = e => {
     if (!s.done && Math.hypot(s.x, s.y) > 30) s.done = swipe(wide ? s.x < 0 ? 'L' : 'R' : s.y < 0 ? 'U' : 'D');
   }
 };
-view.onpointerup = e => { if (e.pointerId === drag?.id) { drag = null; steer = 0; if (mode === 'ready') launch(); } };
+view.onpointerup = e => { view.onpointermove(e); if (e.pointerId === drag?.id) { drag = null; steer = 0; if (mode === 'ready') launch(); } };
 view.onpointercancel = view.onlostpointercapture = e => { if (e.pointerId === drag?.id) drag = null; }; // the pull springs back
 // Wherever the thumb is now becomes the middle.
 function recenter() { steer = 0; if (drag) drag.x = drag.last.clientX; }
@@ -444,7 +445,7 @@ function placeBall(dt) {
   if (done === 1) act = null;
   out = act ? act.out * peak : 0; ring = act ? act.ring * peak : 0;
   pose.position.copy(ballPos);
-  if (act) { pose.scale.fromArray(act.size).subScalar(1).multiplyScalar(peak).addScalar(1); pose.rotation.set(...act.spin.map(n => n * turn)); } else { pose.scale.setScalar(1); pose.rotation.set(0, 0, 0); }
+  if (act) { pose.scale.fromArray(act.size).subScalar(1).multiplyScalar(peak).addScalar(1); const [x, y, z] = act.spin; pose.rotation.set(x * turn, y * turn, z * turn); } else { pose.scale.setScalar(1); pose.rotation.set(0, 0, 0); }
   pose.updateMatrix();
   if (b.z < 5) sling.update(dt, b);
 
