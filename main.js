@@ -83,7 +83,7 @@ const ballLook = new THREE.IcosahedronGeometry(1, 3);
   ballLook.computeVertexNormals();
 }
 const CORE = [0xff7fb0, 0xff5136, 0xe08a4a, 0xa9a3c9, 0x8fa3b8, 0x7b78a8, 0xffe45c], coreColor = new THREE.Color(), tint = new THREE.Color();
-const core = new THREE.Mesh(ballLook, new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 70, specular: 0x888888 }));
+const core = new THREE.Mesh(ballLook, new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 70, specular: 0x888888, emissive: 0xffe45c, emissiveIntensity: 0 }));
 const pose = new THREE.Object3D();           // the shape and twist of a trick, over whatever the ball is doing
 core.castShadow = true; pose.add(core); scene.add(pose);
 
@@ -378,6 +378,7 @@ function updateRoll(dt) {
   const b = run.ball, L = S.scaleAt(b.z), speed = Math.hypot(b.vx, b.vy, b.vz);
   if (save.tricks.length < 3 && (run.grind || run.hang > .25) && run.canTrick() && !act) flash('say', 'Swipe for a trick!', 700);
   else if (run.hang > S.BIG_AIR && !act) flash('say', `Big air! ${secs(run.hang)}`, 700);
+  core.material.emissiveIntensity = run.tricks.sticky ? .35 + .15 * Math.sin(time * 12) : 0; // a trick leaves the goo glowing while it is extra sticky
   const { left, chain } = run.air;
   $('combo').classList.toggle('on', chain > 0);
   if (chain) { $('combo').firstChild.textContent = `Combo ${times(run.nextAir())}`; $('combo').lastChild.style.transform = `scaleX(${run.grind ? 1 : clamp(left / S.COMBO, 0, 1)})`; }
@@ -417,7 +418,7 @@ function updateWin(dt) {
   if (winning < 1) {
     b.x = takeoff.x + (finish.star.x - takeoff.x) * winning; b.z = takeoff.z + (finish.star.z - takeoff.z) * winning;
     b.y = takeoff.y + (finish.star.y - takeoff.y) * Math.sin(winning * Math.PI / 2);
-    core.material.emissive.setHex(0xffe45c); core.material.emissiveIntensity = winning;
+    core.material.emissiveIntensity = winning;
     if (Math.random() < dt * 60) burst(ballPos, 3, [0xffffff, 0xffe45c, 0xffb3f0], { speed: 6, life: 1, spread: b.r / L });
   } else if (before < 1) {
     core.visible = false; stuck = [];

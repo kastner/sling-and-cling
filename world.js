@@ -122,7 +122,7 @@ export function createWorld(scene) {
       const a = i / 22 * Math.PI * 2, r = f.r * j / 3 * (1 + .13 * Math.sin(3 * a + f.s) + .07 * Math.sin(5 * a));
       return [f.s + Math.cos(a) * r, f.x + Math.sin(a) * r, .05];
     }, z0), poolMaterial(f.type)),
-    ramp: (f, z0) => new THREE.Mesh(drape(6, 8, (i, j) => [f.s + j / 8 * (RAMP_LENGTH - .15), f.x + (i / 3 - 1) * (f.r - .5), .05], z0, true), rampMaterial),
+    ramp: (f, z0) => new THREE.Mesh(drape(6, 8, (i, j) => [f.s + j / 8 * (RAMP_LENGTH - .15), f.x + (i / 3 - 1) * (f.r - 1), .05], z0, true), rampMaterial),
   };
 
   // Rails are tubes, tapered at both ends. All of them are made up front, as only the few in view are drawn.

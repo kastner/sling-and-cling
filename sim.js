@@ -10,7 +10,7 @@
 import { ITEMS, POST } from './items.js';
 import { TRICKS } from './tricks.js';
 
-const L0 = 0.1, GROWTH = 200, G = 40, SLOPE = 0.16, CELL = 3, FEATURE = 42, SQUARE_CUBE = .36;
+const L0 = 0.1, GROWTH = 200, G = 40, SLOPE = 0.16, CELL = 3, FEATURE = 42, SQUARE_CUBE = .38;
 export const TRACK = 7;                    // half the track width, in steps
 export const ZONE_LENGTH = 264;            // in steps
 export const ZONES = [
@@ -78,7 +78,7 @@ function makeFeature(i) {
   const pick = hash(i), s = (i + .3 + .3 * hash(i + .1)) * FEATURE;
   const pools = ZONES[Math.floor(s / ZONE_LENGTH)].pools;
   if (pick < .42) return { kind: 'pool', type: pools[Math.floor(hash(i + .2) * pools.length)], s, x: (hash(i + .3) - .5) * 7, r: 2.4 + 1.6 * hash(i + .4) };
-  if (pick < .8) return { kind: 'ramp', s, x: (hash(i + .3) - .5) * 4, r: 3, tall: hash(i + .2) < .5 ? 1.8 : 3.4 }; // a kicker or a quarter pipe
+  if (pick < .8) return { kind: 'ramp', s: Math.round(s) + .02, x: Math.floor(hash(i + .3) * 4) - 1.5, r: 3.5, tall: hash(i + .2) < .5 ? 1.8 : 3.4 }; // a kicker or a quarter pipe, its edges on the grid the ground is drawn with
   return { kind: 'band', s, x: (hash(i + .3) - .5) * 5, r: 2.6 };
 }
 let features;
@@ -109,8 +109,8 @@ function findRails() {
   found.push({ s: 20, length: 34, side: 0, x: clamp(-centerAt(24), -4, 4) }); // the first one is where a straight shot goes
   for (let i = 1, free = 60; i * FEATURE < last - 96; i++) for (let k = 0; k < 9; k++) {
     const f = features[i], jump = !k && f?.kind === 'ramp';  // best of all is one to land on after a ramp
-    const s = jump ? f.s + RAMP_LENGTH + 9 : (i + hash(i + k / 9 + .5)) * FEATURE, x = jump ? f.x : (hash(i + k / 9 + .6) - .5) * 10, length = 36 + 26 * hash(i + k / 9 + .7);
-    if (s < free || features.some(f => f && s < f.s + 11 && s + length > f.s - 5 && Math.abs(x - f.x) < f.r * 1.2 + 1)) continue;
+    const s = jump ? f.s + RAMP_LENGTH + 9 : (i + hash(i + k / 9 + .5)) * FEATURE, x = jump ? f.x : (hash(i + k / 9 + .6) - .5) * 10, room = jump ? (features[i + 1] || features[i + 2])?.s - s - 6 : 99, length = Math.min(room, 36 + 26 * hash(i + k / 9 + .7));
+    if (s < free || length < 20 || features.some(f => f && s < f.s + 11 && s + length > f.s - 5 && Math.abs(x - f.x) < f.r * 1.2 + 1)) continue;
     found.push({ s, length, side: 0, x });
     free = s + length + 8;
     break;
@@ -118,7 +118,11 @@ function findRails() {
   return found;
 }
 export let rails;
-export function setHill(n) { hill = n; features = Array.from({ length: END / FEATURE }, (_, i) => makeFeature(i)); rails = findRails(); }
+export function setHill(n) {
+  hill = n; features = Array.from({ length: END / FEATURE }, (_, i) => makeFeature(i));
+  features = features.map((f, i) => f?.kind === 'pool' && features[i - 1]?.kind === 'ramp' ? null : f); // room for a rail to land on
+  rails = findRails();
+}
 setHill(0);
 
 // How high the bank is, in steps, this far from the center line.
@@ -128,7 +132,7 @@ function relief(s, x) {
   const f = featureAt(featureIndex(s));
   let h = clamp(s / 130, 0, 1) * (.42 + s / 2400) * (1.3 * Math.sin(s * .105) + .6 * Math.sin(s * .19 + 2)) + bank(x);
   if (f?.kind === 'ramp' && s > f.s && s < f.s + RAMP_LENGTH)
-    h += f.tall * ((s - f.s) / RAMP_LENGTH) ** 2 * clamp((f.r - Math.abs(x - f.x)) * 2, 0, 1);
+    h += f.tall * ((s - f.s) / RAMP_LENGTH) ** 2 * clamp(f.r - Math.abs(x - f.x), 0, 1);
   if (s > END) h += s < END + JUMP ? 4 * ((s - END) / JUMP) ** 2 : -60; // then the hill drops away
   return h;
 }
@@ -227,14 +231,14 @@ export function createRun(levels, random = Math.random) {
     tricks.at = clock; tricks.last = key.length > 1 ? '' : way; tricks.done[key] = again + 1; tricks.count++; tricks.coins += coins;
     air.left = COMBO; air.best = Math.max(air.best, times);
     if (!again && key.length > 1) air.chain++;
-    tricks.sticky = Math.min(clock + 5, Math.max(clock, tricks.sticky) + .8 * key.length / 2 ** again);
+    tricks.sticky = Math.min(5, tricks.sticky + .8 * key.length / 2 ** again);
     emit('trick', { key, coins });
     return true;
   };
   const emit = (type, data) => run.events.push({ type, ...data });
   function fling(thing, vx, vy, vz) { run.loose.push({ ...thing, vx, vy, vz, spin: random() * 12 - 6, life: 2.5 }); }
 
-  run.holds = o => o.volume * o.item.dens * heaviness(ball.r) <= goo(levels.goo) * Math.max(run.sticky > 0 ? run.stickiness : 1, clock < run.tricks.sticky ? 2.5 : 1) * ball.volume;
+  run.holds = o => o.volume * o.item.dens * heaviness(ball.r) <= goo(levels.goo) * Math.max(run.sticky > 0 ? run.stickiness : 1, run.tricks.sticky ? 2.5 : 1) * ball.volume;
 
   function touch(cell, k, L) {
     const o = cell[k], top = Math.max(o.y + o.reach, o.y + 2 * o.r - o.reach);
@@ -429,6 +433,7 @@ export function createRun(levels, random = Math.random) {
     const queasy = POOLS[run.pool]?.queasy || 0;
     run.queasy = clamp(run.queasy + dt * (queasy ? 5 * queasy : -.22), 0, Math.max(run.queasy, queasy));
     run.sticky -= dt;
+    if (ball.grounded) run.tricks.sticky = Math.max(0, run.tricks.sticky - dt); // it keeps until the landing
 
     stock();
     const cellNow = Math.floor(s / CELL), span = Math.ceil(size + 1);
