@@ -101,15 +101,15 @@ function findRails() {
   for (let s = 60, free = 0; s < last - 70; s++) {
     const b = Math.abs(bend(s)), side = -Math.sign(bend(s)), length = 44 + 26 * hash(s + .5);
     if (s < free || b < .2 || b < Math.abs(bend(s - 1)) || b <= Math.abs(bend(s + 1))) continue;
-    found.push({ s, length, side, x: side * LIP, h: 0 });
+    found.push({ s, length, side, x: side * LIP });
     free = s + length + 6;
   }
-  found.push({ s: 20, length: 34, side: 0, x: clamp(-centerAt(24), -4, 4), h: RAIL }); // the first one is where a straight shot goes
+  found.push({ s: 20, length: 34, side: 0, x: clamp(-centerAt(24), -4, 4) }); // the first one is where a straight shot goes
   for (let i = 1, free = 60; i * FEATURE < last - 96; i++) for (let k = 0; k < 9; k++) {
     const f = features[i], jump = !k && f?.kind === 'ramp';  // best of all is one to land on after a ramp
     const s = jump ? f.s + RAMP_LENGTH + 9 : (i + hash(i + k / 9 + .5)) * FEATURE, x = jump ? f.x : (hash(i + k / 9 + .6) - .5) * 10, length = 36 + 26 * hash(i + k / 9 + .7);
     if (s < free || features.some(f => f && s < f.s + 11 && s + length > f.s - 5 && Math.abs(x - f.x) < f.r * 1.2 + 1)) continue;
-    found.push({ s, length, side: 0, x, h: RAIL });
+    found.push({ s, length, side: 0, x });
     free = s + length + 8;
     break;
   }
@@ -183,7 +183,7 @@ export function createRun(levels, random = Math.random) {
     }
     for (const l of rails) if (s > l.s && s < l.s + l.length - 1) { // small things to roll up all along a rail, or the hill would outgrow the ball
       const small = ITEMS.filter(o => o.r > .18 * L && o.r < .36 * L && o.dens <= 1), item = small[Math.floor(noise(l.s) * small.length)];
-      for (let k = 0; k < 2; k++) spawn(cell, item, s + k * CELL / 2, l.x, l.h + RAIL);
+      for (let k = 0; k < 2; k++) spawn(cell, item, s + k * CELL / 2, l.x, l.side ? RAIL : 2 * RAIL);
     }
     if (s < END && random() < .45) {                  // scenery beyond the banks, from the next areas along
       const big = ITEMS.filter(o => o.r > 1.4 * L && o.r < 6 * L), item = big[Math.floor(random() * big.length)];
@@ -260,26 +260,27 @@ export function createRun(levels, random = Math.random) {
   };
 
   // Where the middle of the ball is when it sits on a rail. On the lip a big ball sits a little higher, about where the bank would hold it.
-  const onRail = (l, s) => { const [x, z] = place(s, l.x), L = scaleAt(z); return [x, groundAt(x, z) + ball.r + (l.side ? clamp(.3 * ball.r, RAIL * L, .5 * L) : (l.h + RAIL) * L), z]; };
-  // The ball glides onto the rail from where it was. The more sideways it comes, the more it starts out tipping.
+  const onRail = (l, s) => { const [x, z] = place(s, l.x), L = scaleAt(z); return [x, groundAt(x, z) + ball.r + (l.side ? clamp(.3 * ball.r, RAIL * L, .5 * L) : 2 * RAIL * L), z]; };
+  // The ball glides onto the rail from where it was. It starts out level, and tips the way it was moving: onto a wall, outward.
   // lean is the balance, and off it goes at 1 or -1. dx and dy are what is left of the glide, up and aside are the hop, in steps.
   function grab(rail, s, L, sideways) {
     landed(L);
-    const [x, y] = onRail(rail, s), tip = clamp(.5 * sideways / (STEEP * ball.vz), -.5, .5), lean = Math.abs(tip) < .12 ? .12 * (Math.sign(tip) || 1) : tip;
+    const [x, y] = onRail(rail, s), lean = .1 * (Math.sign(sideways) || 1);
     run.grind = { rail, dx: (ball.x - x) / L - TIP * lean, dy: (ball.y - y) / L, up: 0, rise: 0, aside: 0, lean, time: 0, coins: 0 };
     ball.grounded = true;
     emit('grind', {});
   }
   // Falling pays for the steps ground and ends the combo. Riding to the end is a trick, unless it was only the tail of one.
   function letGo(how, up, sideways, L) {
-    const { rail, coins, time } = run.grind, { air, grinds } = run, times = how === 'fall' ? 1 : run.nextAir(), pay = coins * times;
+    const { rail, coins } = run.grind, { air, grinds } = run, times = how === 'fall' ? 1 : run.nextAir(), pay = coins * times;
     ball.vy += up * L; ball.vx += sideways * L;
     grinds.count++; grinds.coins += pay; air.best = Math.max(air.best, times);
     if (how === 'fall') air.chain = air.grabs = air.left = 0;
-    if (how === 'end' && time > .5) { air.chain++; air.left = COMBO; }
+    if (how === 'end') { air.chain++; air.left = COMBO; }
     run.grind = null; spent = rail;
     emit('grindend', { how, coins: pay, times });
   }
+  run.nudge = by => { const r = run.grind; r.lean += by * Math.min(1, 2 * r.time); }; // the thumb moves the balance directly, once settled on the rail
   run.hop = () => { ball.grounded = false; run.grind.rise = 8.5; emit('hop', {}); };
   const airDrag = (speed, L, size) => .004 * (speed / L) ** 2 / (D * size) * L; // heavy balls shrug it off
   const groundDrag = (L, size) => G * L * .05 * Math.sqrt(heaviness(L) / D) / Math.max(.15, size) ** .9;
@@ -292,22 +293,25 @@ export function createRun(levels, random = Math.random) {
     ball.vx = tx * pace; ball.vy = ty * pace; ball.vz = tz * pace; ball.z += ball.vz * dt;
     const next = stepsAt(ball.z), [x, y] = onRail(rail, next), Lnow = scaleAt(ball.z);
     r.time += dt; r.dx *= Math.exp(-9 * dt); r.dy *= Math.exp(-9 * dt);
-    r.coins += Math.max(0, Math.min(next, end) - Math.max(s, rail.s)) * GRIND_PAY * L;
-    // Balancing something that wants to tip, more so the longer it goes on, and in the air too.
-    r.lean += Math.min(1, 2 * r.time) * (Math.min(2.6, 1.5 + .5 * r.time) * r.lean + 3 * steer + .3 * Math.sin(4 * r.time + rail.s)) * dt;
-    if (!ball.grounded) {                  // a small slip of the thumb does not steer a hop off, a real drag does
+    r.coins += (Math.min(next, end) - s) * GRIND_PAY * L;
+    // It wants to tip farther the way it already does, faster the longer it goes on, and in the air too.
+    r.lean += Math.min(1, 2 * r.time) * Math.min(2.2, 1.4 + .2 * r.time) * r.lean * dt;
+    if (ball.grounded) r.lean += 2.5 * steer * dt; // the arrow keys
+    else {                                 // a small slip of the thumb does not steer a hop off, a real drag does
       r.rise -= G * dt; r.up += r.rise * dt; r.aside += steer ** 3 * 8 * dt;
       if (rail.side * r.aside > .7) r.aside = .7 * rail.side; // never over the back of the wall
     }
     const tipped = clamp(r.lean, -1, 1);
     ball.x = x + (r.dx + r.aside + TIP * tipped) * Lnow; ball.y = y + (r.dy + r.up - .25 * tipped * tipped) * Lnow;
-    if (next > end) letGo('end', ball.grounded ? 8 : r.rise, -3 * rail.side, L);
+    if (next > end) letGo(r.time > .5 ? 'end' : 'off', ball.grounded ? 8 : r.rise, -3 * rail.side, L);
     else if (Math.abs(r.aside) > .8) letGo('off', r.rise, Math.sign(r.aside) * 4, L);
+    else if (r.up <= 0 && Math.abs(r.lean) > 1) letGo('fall', 2, Math.sign(r.lean) * (r.lean * rail.side > 0 ? 1 : 6), L); // barely over the back of the wall
     else if (!ball.grounded && r.up <= 0) {
       r.dx += r.aside; r.aside = r.up = 0; ball.grounded = true;
+      r.lean += .15 * Math.sign(r.lean);   // every landing shakes it
       run.air.chain++; run.air.left = COMBO;
       emit('hopped', { times: run.nextAir() });
-    } else if (ball.grounded && Math.abs(r.lean) > 1) letGo('fall', 2, Math.sign(r.lean) * (r.lean * rail.side > 0 ? 1 : 6), L); // barely over the back of the wall
+    }
   }
 
   function roll(dt, steer, L, s, size) {

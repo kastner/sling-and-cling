@@ -130,7 +130,7 @@ export function createWorld(scene) {
     const n = Math.ceil(l.length), z0 = zAt(l.s), taper = j => Math.min(1, j / 2, (n - j) / 2);
     const tube = new THREE.Mesh(drape(8, n, (i, j) => {
       const a = i / 8 * Math.PI * 2, r = RAIL * taper(j), x = l.x + Math.cos(a) * r;
-      return [l.s + j / n * l.length, x, (l.side ? bank(LIP) - bank(x) : 0) + l.h * taper(j) + Math.sin(a) * r];
+      return [l.s + j / n * l.length, x, (l.side ? bank(LIP) - bank(x) : r) + Math.sin(a) * r];
     }, z0), railMaterial);
     tube.position.set(0, groundAt(0, z0), z0); tube.receiveShadow = true;
     scene.add(tube);

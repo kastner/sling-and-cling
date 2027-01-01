@@ -107,7 +107,7 @@ function burst(at, n, colors, { speed = 5, size = .16, life = .8, spread = .4, v
 }
 
 // ---------- Game state
-let mode = 'load', run, stuck, time = 0, pull = 0, aim = 0, drag = null, steer = 0, zone = 0, combo = 0, comboEnd = 0, shake = 0, lift = 0, winning = 0, gate = 0, pulse = 0, soak = 0, tilt = 0;
+let mode = 'load', run, stuck, time = 0, pull = 0, aim = 0, drag = null, steer = 0, zone = 0, combo = 0, comboEnd = 0, shake = 0, lift = 0, winning = 0, gate = 0, pulse = 0, soak = 0;
 const spin = new THREE.Quaternion(), camOffset = new THREE.Vector3(), look = new THREE.Vector3(), ballPos = new THREE.Vector3();
 const seeded = seed => () => { seed = seed + 0x6d2b79f5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 
@@ -116,7 +116,7 @@ function reset() {
   if (found) adopt();
   drag = null; hush();
   run = S.createRun(save.levels, seeded(save.runs * 7919 + 1));
-  stuck = []; bits.length = 0; spin.identity(); pull = aim = steer = combo = zone = lift = winning = gate = tilt = 0; core.visible = true; camOffset.set(0, 0, 0);
+  stuck = []; bits.length = 0; spin.identity(); pull = aim = steer = combo = zone = lift = winning = gate = 0; core.visible = true; camOffset.set(0, 0, 0);
   core.material.color.copy(coreColor.setHex(CORE[S.tier(save.levels.core)])); core.material.emissiveIntensity = 0; sling.setColors(SLING[S.tier(save.levels.sling)]);
   if (save.best) { const z = save.best, x = S.place(S.stepsAt(z), -5)[0]; flag.position.set(x, S.groundAt(x, z), z); flag.scale.setScalar(S.scaleAt(z)); }
   flag.visible = !!save.best;
@@ -251,25 +251,28 @@ function showResult() {
 }
 $('next').onclick = () => { const won = run.over === 'win'; audio.play('coin'); reset(); if (won) askAgain(); };
 
-// ---------- Input: pull back to launch, then drag left or right to nudge. On a rail a drag balances and a flick up hops.
+// ---------- Input: pull back to launch, then drag left or right to nudge. On a rail a drag moves the balance and a flick up hops.
 const view = $('view'), keys = {};
 const reach = () => innerWidth * .2;        // a drag this long steers as hard as it goes
 view.onpointerdown = e => {
   if (drag || mode !== 'ready' && mode !== 'roll') return;
   view.setPointerCapture(e.pointerId);
-  drag = { id: e.pointerId, x: e.clientX, y: e.clientY, now: e.clientX, flick: e };
+  drag = { id: e.pointerId, x: e.clientX, y: e.clientY, now: e.clientX, last: e, flick: e };
 };
 view.onpointermove = e => {
   if (e.pointerId !== drag?.id) return;
+  if (mode === 'roll' && run.grind && run.ball.grounded) { run.nudge((drag.now - e.clientX) / reach()); drag.x = e.clientX; } // on a rail the thumb moves the dot, and only while it moves
   const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
   drag.now = e.clientX;
   if (mode === 'ready') { const was = pull; pull = clamp(dy / (innerHeight * .26), 0, 1); aim = clamp(dx / (innerWidth * .45), -1, 1) * .55; if (Math.abs(pull - was) > .012) audio.play('stretch', { pitch: pull }); }
   if (mode === 'roll') {
     steer = clamp(-dx / reach(), -1, 1);
     if (Math.abs(dx) > reach()) drag.x = e.clientX - Math.sign(dx) * reach(); // so turning back answers at once
-    const { flick } = drag, up = flick.clientY - e.clientY;
-    if (up < 0 || e.timeStamp - flick.timeStamp > 120) drag.flick = e; // too slow to be a flick, so start over from here
-    else if (up > 36 && up > Math.abs(e.clientX - flick.clientX)) hop();
+    // A flick is the thumb going up fast, without letting up, for 36 pixels.
+    if (drag.last.clientY - e.clientY < .3 * Math.min(20, e.timeStamp - drag.last.timeStamp)) drag.flick = e;
+    drag.last = e;
+    const up = drag.flick.clientY - e.clientY;
+    if (up > 36 && up > Math.abs(e.clientX - drag.flick.clientX)) hop();
   }
 };
 view.onpointerup = e => { if (e.pointerId === drag?.id) { drag = null; steer = 0; if (mode === 'ready') launch(); } };
@@ -316,7 +319,7 @@ const on = {
   },
   grind() {
     recenter();
-    audio.play('clank'); shake = .3; pulse = .35; flash('say', save.hops > 2 ? 'Grind!' : run.grinds.count % 2 ? 'Flick up to hop!' : 'Drag to balance!', save.hops > 2 ? 900 : 2200);
+    audio.play('clank'); shake = .3; pulse = .35; flash('say', save.hops > 2 ? 'Grind!' : run.grinds.count % 2 ? 'Flick up to hop!' : 'Keep the dot centered!', save.hops > 2 ? 900 : 2200);
   },
   hop() { audio.play('air', { size: .3 }); },
   hopped({ times: by }) {
@@ -470,8 +473,7 @@ function moveCamera(dt, L) {
   if (!calm) camera.position.add(look.set(Math.sin(time * 61), Math.sin(time * 73), 0).multiplyScalar(shake * .35 * L));
   look.copy(ballPos).add(v3.set(Math.sin(heading) * 5 * L, mode === 'over' || mode === 'win' ? 0 : -.1 * L, Math.cos(heading) * 5 * L));
   camera.lookAt(look);
-  tilt = damp(tilt, run.grind && !calm ? run.grind.lean : 0, 10, dt);
-  camera.rotateZ(rolling ? tilt * .16 : aim * .16);  // lean into it
+  if (!rolling) camera.rotateZ(aim * .16);  // lean into it
   camera.fov = damp(camera.fov, 60 + clamp(speed, 0, 40) * .45, 4, dt);
   camera.near = .25 * L; camera.far = 420 * L; camera.updateProjectionMatrix();
 
