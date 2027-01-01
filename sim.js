@@ -8,6 +8,7 @@
 // What makes it harder with distance is the square-cube law: weight grows with volume but goo
 // only grips an area, so big things need better goo, and big hills need a denser ball.
 import { ITEMS, POST } from './items.js';
+import { TRICKS } from './tricks.js';
 
 const L0 = 0.1, GROWTH = 200, G = 40, SLOPE = 0.16, CELL = 3, FEATURE = 42, SQUARE_CUBE = .42;
 export const TRACK = 7;                    // half the track width, in steps
@@ -53,13 +54,13 @@ export const upgradeCost = (key, level) => Math.round(UPGRADES[key].cost * 1.5 *
 export const income = level => 1 + .25 * level;
 export const worth = thing => .25 + 5 * thing.r; // coins for rolling something up, before income
 export const BIG_AIR = .5;                 // seconds off the ground before it counts
-// Big airs and full grinds close together are a combo. Each one adds 1 to what the next pays, everything
+// Big airs, full grinds, hops and new tricks close together are a combo. Each one adds 1 to what the next pays, everything
 // rolled up in between adds a little more, and also holds the combo open a little longer.
 export const COMBO = 2.5;                  // seconds on the ground before it is lost
 export const TOP_COMBO = 10;               // as high as it goes
 const GRAB = .05, GRAB_TIME = .12;
 const airPay = (hang, L) => hang * (2 + 45 * L); // coins grow with hang time, and with the hill like everything else
-export const payout = (run, times) => Math.round((run.distance + run.haul + run.air.coins + run.grinds.coins) * times);
+export const payout = (run, times) => Math.round((run.distance + run.haul + run.air.coins + run.grinds.coins + run.tricks.coins) * times);
 
 export const scaleAt = z => L0 + Math.max(0, z) / GROWTH;
 export const stepsAt = z => z < 0 ? z / L0 : GROWTH * Math.log(scaleAt(z) / L0);
@@ -150,7 +151,7 @@ export const slingSpeed = level => 16 + 2.1 * early(level);
 export function createRun(levels, random = Math.random) {
   const r = startRadius(levels.core), D = density(levels.core), v0 = groundAt(0, 0);
   const ball = { x: 0, y: v0 + r, z: 0, vx: 0, vy: 0, vz: 0, r, volume: volumeOf(r), stuff: volumeOf(r), grounded: true };
-  const run = { ball, items: new Map(), loose: [], events: [], distance: 0, picked: 0, haul: 0, hang: 0, air: { count: 0, coins: 0, longest: 0, best: 0, chain: 0, grabs: 0, left: 0 }, grind: null, grinds: { count: 0, coins: 0 }, biggest: null, over: null, queasy: 0, ink: 0, sticky: 0, pool: null, bumped: null };
+  const run = { ball, items: new Map(), loose: [], events: [], distance: 0, picked: 0, haul: 0, hang: 0, air: { count: 0, coins: 0, longest: 0, best: 0, chain: 0, grabs: 0, left: 0 }, grind: null, grinds: { count: 0, coins: 0 }, tricks: { count: 0, coins: 0, last: '', done: {} }, biggest: null, over: null, queasy: 0, ink: 0, sticky: 0, pool: null, bumped: null };
   let stall = 0, clock = 0, lastBand = -1, spent = null;
 
   // Things that suit a world of scale L, chosen by size as a share of L.
@@ -206,8 +207,21 @@ export function createRun(levels, random = Math.random) {
       air.longest = Math.max(air.longest, hang); air.best = Math.max(air.best, times);
       emit('bigair', { hang, coins, times });
     }
-    run.hang = 0;
+    run.hang = 0; run.tricks.last = '';
   }
+  function lose() { run.air.chain = run.air.grabs = run.air.left = 0; run.tricks.done = {}; }
+  // A swipe in the air, if there is time for one. It pays at once, half as much each time it is repeated in a combo.
+  run.trick = way => {
+    const { grind, air, tricks } = run, L = scaleAt(ball.z);
+    const up = grind ? grind.up : (ball.y - ball.r - groundAt(ball.x, ball.z)) / L, rise = grind ? grind.rise : (ball.vy + SLOPE * ball.vz) / L;
+    if (ball.grounded || rise + Math.sqrt(Math.max(0, rise * rise + 2 * G * up)) < .2 * G) return false;
+    const key = TRICKS[tricks.last + way] ? tricks.last + way : way, again = tricks.done[key] || 0, times = run.nextAir(), coins = airPay(TRICKS[key].worth, L) * times / 2 ** again;
+    tricks.last = way; tricks.done[key] = again + 1; tricks.count++; tricks.coins += coins;
+    air.left = COMBO; air.best = Math.max(air.best, times);
+    if (!again) air.chain++;
+    emit('trick', { key, coins });
+    return true;
+  };
   const emit = (type, data) => run.events.push({ type, ...data });
   function fling(thing, vx, vy, vz) { run.loose.push({ ...thing, vx, vy, vz, spin: random() * 12 - 6, life: 2.5 }); }
 
@@ -263,11 +277,11 @@ export function createRun(levels, random = Math.random) {
   // Where the middle of the ball is when it sits on a rail. On the lip a big ball sits a little higher, about where the bank would hold it.
   const onRail = (l, s) => { const [x, z] = place(s, l.x), L = scaleAt(z); return [x, groundAt(x, z) + ball.r + (l.side ? clamp(.3 * ball.r, RAIL * L, .5 * L) : 2 * RAIL * L), z]; };
   // The ball glides onto the rail from where it was. It tips back toward the side it came from: on a wall, down into the pipe.
-  // lean is the balance, and off it goes at 1 or -1. dx and dy are what is left of the glide, up and aside are the hop, in steps.
+  // lean is the balance, and off it goes at 1 or -1. dx and dy are what is left of the glide, up is the hop, in steps.
   function grab(rail, s, L) {
     landed(L);
     const [x, y] = onRail(rail, s), lean = .2 * (Math.sign(ball.x - x) || 1);
-    run.grind = { rail, dx: (ball.x - x) / L - TIP * lean, dy: (ball.y - y) / L, up: 0, rise: 0, aside: 0, lean, time: 0, coins: 0 };
+    run.grind = { rail, dx: (ball.x - x) / L - TIP * lean, dy: (ball.y - y) / L, up: 0, rise: 0, lean, time: 0, coins: 0 };
     ball.grounded = true;
     emit('grind', {});
   }
@@ -276,13 +290,18 @@ export function createRun(levels, random = Math.random) {
     const { rail, coins } = run.grind, { air, grinds } = run, times = how === 'fall' ? 1 : run.nextAir(), pay = coins * times;
     ball.vy += up * L; ball.vx += sideways * L;
     grinds.count++; grinds.coins += pay; air.best = Math.max(air.best, times);
-    if (how === 'fall') air.chain = air.grabs = air.left = 0;
+    if (how === 'fall') lose();
     if (how === 'end') { air.chain++; air.left = COMBO; }
     run.grind = null; spent = rail;
     emit('grindend', { how, coins: pay, times });
   }
-  run.nudge = by => { const r = run.grind; r.lean += by * Math.min(1, 2 * r.time); }; // the thumb moves the balance directly, once settled on the rail
-  run.hop = () => { ball.grounded = false; run.grind.rise = 8.5; emit('hop', {}); };
+  // The thumb moves the balance directly, once settled on the rail. Swiping it right off the end is jumping off.
+  run.nudge = by => {
+    const r = run.grind;
+    r.lean += by * Math.min(1, 2 * r.time);
+    if (Math.abs(r.lean) > 1) letGo('off', 7, Math.sign(r.lean) * (r.lean * r.rail.side > 0 ? 1 : 5), scaleAt(ball.z));
+  };
+  run.hop = () => { ball.grounded = false; run.grind.rise = 10; emit('hop', {}); };
   const airDrag = (speed, L, size) => .004 * (speed / L) ** 2 / (D * size) * L; // heavy balls shrug it off
   const groundDrag = (L, size) => G * L * .05 * Math.sqrt(heaviness(L) / D) / Math.max(.15, size) ** .9;
   function ride(dt, steer, L, s, size) {
@@ -298,17 +317,13 @@ export function createRun(levels, random = Math.random) {
     // It wants to tip farther the way it already does, faster the longer it goes on, and in the air too. Near the middle it is calm.
     r.lean += Math.min(1, 2 * r.time) * Math.min(2.2, 1.4 + .2 * r.time) * (Math.abs(r.lean) < CALM ? .4 : 1) * r.lean * dt;
     if (ball.grounded) r.lean += 2.5 * steer * dt; // the arrow keys
-    else {                                 // a small slip of the thumb does not steer a hop off, a real drag does
-      r.rise -= G * dt; r.up += r.rise * dt; r.aside += steer ** 3 * 8 * dt;
-      if (rail.side * r.aside > .7) r.aside = .7 * rail.side; // never over the back of the wall
-    }
+    else { r.rise -= G * dt; r.up += r.rise * dt; }
     const tipped = clamp(r.lean, -1, 1);
-    ball.x = x + (r.dx + r.aside + TIP * tipped) * Lnow; ball.y = y + (r.dy + r.up - .25 * tipped * tipped) * Lnow;
+    ball.x = x + (r.dx + TIP * tipped) * Lnow; ball.y = y + (r.dy + r.up - .25 * tipped * tipped) * Lnow;
     if (next > end) letGo(r.time > .5 ? 'end' : 'off', ball.grounded ? 8 : r.rise, -3 * rail.side, L);
-    else if (Math.abs(r.aside) > .8) letGo('off', r.rise, Math.sign(r.aside) * 4, L);
     else if (r.up <= 0 && Math.abs(r.lean) > 1) letGo('fall', 2, Math.sign(r.lean) * (r.lean * rail.side > 0 ? 1 : 6), L); // barely over the back of the wall
     else if (!ball.grounded && r.up <= 0) {
-      r.dx += r.aside; r.aside = r.up = 0; ball.grounded = true;
+      r.up = 0; ball.grounded = true; run.tricks.last = '';
       r.lean += .15 * Math.sign(r.lean);   // every landing shakes it
       run.air.chain++; run.air.left = COMBO;
       emit('hopped', { times: run.nextAir() });
@@ -335,7 +350,7 @@ export function createRun(levels, random = Math.random) {
     if (ball.grounded) {
       landed(L);
       run.air.left -= dt;
-      if (run.air.left <= 0) run.air.chain = run.air.grabs = 0;
+      if (run.air.left <= 0) lose();
     } else run.hang += dt;
 
     const g = G * L;

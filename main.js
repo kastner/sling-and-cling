@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import * as S from './sim.js';
 import { ITEMS, POST } from './items.js';
+import { TRICKS } from './tricks.js';
 import { buildModel } from './models.js';
 import { createWorld } from './world.js';
 import { createSling } from './sling.js';
@@ -16,7 +17,7 @@ const UP = new THREE.Vector3(0, 1, 0), calm = matchMedia('(prefers-reduced-motio
 // ---------- Saved progress: this browser, plus the artifact's own per-person storage when it has one.
 // A browser that won't store anything gets a save code on screen, also kept in the address so a reload is safe.
 const KEY = 'sling-and-cling';
-let save = { coins: 0, earned: 0, best: 0, haul: 0, runs: 0, stars: 0, laps: 0, air: 0, hops: 0, erased: 0, muted: false, levels: { sling: 0, goo: 0, core: 0, coins: 0 } }, cloud = null, found = null, writing = Promise.resolve();
+let save = { coins: 0, earned: 0, best: 0, haul: 0, runs: 0, stars: 0, laps: 0, air: 0, hops: 0, tricks: [], erased: 0, muted: false, levels: { sling: 0, goo: 0, core: 0, coins: 0 } }, cloud = null, found = null, writing = Promise.resolve();
 let blocked = false;
 const fromCode = kept => counted({ ...save, tries: null, runs: 3, best: 0, ...kept, haul: 0, earned: kept.coins }, true);
 // tries holds the runs each hill took, the current one last. A hill stops counting once it is finished.
@@ -83,7 +84,8 @@ const ballLook = new THREE.IcosahedronGeometry(1, 3);
 }
 const CORE = [0xff7fb0, 0xff5136, 0xe08a4a, 0xa9a3c9, 0x8fa3b8, 0x7b78a8, 0xffe45c], coreColor = new THREE.Color(), tint = new THREE.Color();
 const core = new THREE.Mesh(ballLook, new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 70, specular: 0x888888 }));
-core.castShadow = true; scene.add(core);
+const pose = new THREE.Object3D();           // the shape and twist of a trick, over whatever the ball is doing
+core.castShadow = true; pose.add(core); scene.add(pose);
 
 const SLING = [[0xff9ecb], [0xffc93f], [0x4fd18b], [0x4a4a63], [0x4fa8ff], [0xd8dee9], [0xa04dff, 0x2f8bff, 0x2fd06b, 0xffe033, 0xff8a1f, 0xff2f4f]];
 // Dots on the ground along the exact line of the shot.
@@ -107,14 +109,14 @@ function burst(at, n, colors, { speed = 5, size = .16, life = .8, spread = .4, v
 }
 
 // ---------- Game state
-let mode = 'load', run, stuck, time = 0, pull = 0, aim = 0, drag = null, steer = 0, zone = 0, combo = 0, comboEnd = 0, shake = 0, lift = 0, winning = 0, gate = 0, pulse = 0, soak = 0;
+let mode = 'load', run, stuck, time = 0, pull = 0, aim = 0, drag = null, steer = 0, zone = 0, combo = 0, comboEnd = 0, shake = 0, lift = 0, winning = 0, gate = 0, pulse = 0, soak = 0, act = null, out = 0, ring = 0;
 const spin = new THREE.Quaternion(), camOffset = new THREE.Vector3(), look = new THREE.Vector3(), ballPos = new THREE.Vector3();
 const seeded = seed => () => { seed = seed + 0x6d2b79f5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 
 function setMode(m) { mode = document.body.dataset.mode = m; }
 function reset() {
   if (found) adopt();
-  drag = null; hush();
+  drag = act = null; hush();
   run = S.createRun(save.levels, seeded(save.runs * 7919 + 1));
   stuck = []; bits.length = 0; spin.identity(); pull = aim = steer = combo = zone = lift = winning = gate = 0; core.visible = true; camOffset.set(0, 0, 0);
   core.material.color.copy(coreColor.setHex(CORE[S.tier(save.levels.core)])); core.material.emissiveIntensity = 0; sling.setColors(SLING[S.tier(save.levels.sling)]);
@@ -127,7 +129,7 @@ function reset() {
 const meters = m => m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(m < 1e4 ? 2 : m < 1e5 ? 1 : 0)} km`;
 const girth = r => r < .5 ? `${Math.round(r * 200)} cm` : r < 500 ? `${(r * 2).toFixed(r < 5 ? 1 : 0)} m` : `${(r / 500).toFixed(1)} km`;
 const short = n => n < 1e4 ? String(n) : n < 999500 ? `${(n / 1000).toFixed(n < 99950 ? 1 : 0)}k` : `${(n / 1e6).toFixed(1)}M`;
-const secs = t => `${t.toFixed(1)}s`, times = n => `x${+n.toFixed(1)}`;
+const ARROWS = { U: '↑', D: '↓', L: '←', R: '→' }, secs = t => `${t.toFixed(1)}s`, times = n => `x${+n.toFixed(1)}`;
 // "hill 1 in 14 runs", or nothing when nobody counted
 const took = hill => { const n = save.tries[hill]; return n ? `hill ${hill + 1} in ${n}${hill < save.since ? '+' : ''} run${n === 1 ? '' : 's'}` : ''; };
 const timers = {};
@@ -189,7 +191,7 @@ function startOver(kept) {
 $('restart').onclick = () => { if (mode === 'ready' && !drag) askAgain(); };
 $('newhill').onclick = () => startOver({ laps: save.laps + 1, tries: [...save.tries, 0] });
 $('erase').onclick = () => {
-  if ($('erase').classList.contains('sure')) return startOver({ earned: 0, runs: 0, stars: 0, laps: 0, air: 0, hops: 0, tries: [0], since: 0, erased: Date.now() });
+  if ($('erase').classList.contains('sure')) return startOver({ earned: 0, runs: 0, stars: 0, laps: 0, air: 0, hops: 0, tricks: [], tries: [0], since: 0, erased: Date.now() });
   $('erase').classList.add('sure'); $('erase').textContent = 'Tap again to erase it all';
 };
 $('again').onclick = e => { if (e.target === $('again') || e.target === $('stay')) $('again').close(); };
@@ -211,6 +213,12 @@ $('load-code').onsubmit = e => {
   store();
   writing.then(() => location.reload());
 };
+$('tricks').onclick = () => {
+  if (mode !== 'ready' || drag) return;
+  $('moves').innerHTML = Object.entries(TRICKS).map(([key, { name }]) => `<dt>${[...key].map(way => ARROWS[way]).join(' ')}</dt><dd>${save.tricks.includes(key) ? name : '???'}</dd>`).join('');
+  $('book').showModal();
+};
+$('book').onclick = e => { if (e.target === $('book') || e.target === $('shut')) $('book').close(); };
 $('mute').onclick = () => { save.muted = !save.muted; applyMute(); store(); };
 function applyMute() { audio.setMuted(save.muted); $('mute').setAttribute('aria-pressed', save.muted); }
 
@@ -232,6 +240,7 @@ function bank() {
   const rows = [...finished() ? [] : [['Run', save.tries[save.laps] + (save.laps < save.since ? '+' : '')]], ['Distance', short(Math.round(run.distance))], [`${run.picked} thing${run.picked === 1 ? '' : 's'} rolled up`, short(Math.round(run.haul))]];
   if (count) rows.push([`${count} big air${count === 1 ? '' : 's'}`, short(Math.round(coins))], ['Longest air', secs(longest) + (floaty ? ' ★' : `, best ${secs(save.air)}`)]);
   if (run.grinds.count) rows.push([`${run.grinds.count} grind${run.grinds.count === 1 ? '' : 's'}`, short(Math.round(run.grinds.coins))]);
+  if (run.tricks.count) rows.push([`${run.tricks.count} trick${run.tricks.count === 1 ? '' : 's'}`, short(Math.round(run.tricks.coins))]);
   if (best > 1) rows.push(['Best combo', times(best)]);
   if (save.levels.coins) rows.push(['Income', `x${S.income(save.levels.coins)}`]);
   if (save.laps) rows.push([`Hill ${save.laps + 1} bonus`, `x${save.laps + 1}`]);
@@ -257,34 +266,42 @@ const reach = () => innerWidth * .2;        // a drag this long steers as hard a
 view.onpointerdown = e => {
   if (drag || mode !== 'ready' && mode !== 'roll') return;
   view.setPointerCapture(e.pointerId);
-  drag = { id: e.pointerId, x: e.clientX, y: e.clientY, now: e.clientX, last: e, flick: e };
+  drag = { id: e.pointerId, x: e.clientX, y: e.clientY, last: e, stroke: { x: 0, y: 0 } };
 };
 view.onpointermove = e => {
   if (e.pointerId !== drag?.id) return;
-  if (mode === 'roll' && run.grind && run.ball.grounded) { run.nudge((drag.now - e.clientX) / reach()); drag.x = e.clientX; } // on a rail the thumb moves the dot, and only while it moves
-  const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
-  drag.now = e.clientX;
+  if (mode === 'roll' && run.grind && run.ball.grounded) { run.nudge((drag.last.clientX - e.clientX) / reach()); drag.x = e.clientX; } // on a rail the thumb moves the dot, and only while it moves
+  const { last, stroke } = drag, dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+  drag.last = e;
   if (mode === 'ready') { const was = pull; pull = clamp(dy / (innerHeight * .26), 0, 1); aim = clamp(dx / (innerWidth * .45), -1, 1) * .55; if (Math.abs(pull - was) > .012) audio.play('stretch', { pitch: pull }); }
   if (mode === 'roll') {
     steer = clamp(-dx / reach(), -1, 1);
     if (Math.abs(dx) > reach()) drag.x = e.clientX - Math.sign(dx) * reach(); // so turning back answers at once
-    // A flick is the thumb going up fast, without letting up, for 36 pixels.
-    if (drag.last.clientY - e.clientY < .3 * Math.min(20, e.timeStamp - drag.last.timeStamp)) drag.flick = e;
-    drag.last = e;
-    const up = drag.flick.clientY - e.clientY;
-    if (up > 36 && up > Math.abs(e.clientX - drag.flick.clientX)) hop();
+    // A swipe is the thumb going fast, one way, for 30 pixels. Slowing down or turning starts another.
+    const x = e.clientX - last.clientX, y = e.clientY - last.clientY, far = Math.hypot(x, y);
+    const slow = far < .3 * (e.timeStamp - last.timeStamp), turned = x * stroke.x + y * stroke.y < .5 * far * Math.hypot(stroke.x, stroke.y);
+    if (slow || turned) drag.stroke = { x, y }; else { stroke.x += x; stroke.y += y; }
+    const s = drag.stroke, wide = Math.abs(s.x) > Math.abs(s.y);
+    if (!s.done && Math.hypot(s.x, s.y) > 30) s.done = swipe(wide ? s.x < 0 ? 'L' : 'R' : s.y < 0 ? 'U' : 'D');
   }
 };
 view.onpointerup = e => { if (e.pointerId === drag?.id) { drag = null; steer = 0; if (mode === 'ready') launch(); } };
 view.onpointercancel = view.onlostpointercapture = e => { if (e.pointerId === drag?.id) drag = null; }; // the pull springs back
 // Wherever the thumb is now becomes the middle.
-function recenter() { steer = 0; if (drag) drag.x = drag.now; }
-function hop() { if (run.grind && run.ball.grounded) { run.hop(); recenter(); } }
+function recenter() { steer = 0; if (drag) drag.x = drag.last.clientX; }
+// Up on a rail is a hop, and anything in the air is a trick. Says whether it came to anything.
+function swipe(way) {
+  if (mode !== 'roll') return false;
+  if (run.grind && run.ball.grounded && way === 'U') run.hop(); else if (!run.trick(way)) return false;
+  recenter();
+  return true;
+}
+const WAYS = { ArrowUp: 'U', ArrowDown: 'D', ArrowLeft: 'L', ArrowRight: 'R', ' ': 'U' };
 function launch() {
   if (pull < .15) return;
   placeBall(0); run.launch(pull, aim); setMode('roll'); if (save.runs < 3) flash('say', 'Drag to nudge the ball', 2600); pull = 0;
 }
-addEventListener('keydown', e => { keys[e.key] = true; if (!e.repeat && (e.key === ' ' || e.key === 'ArrowUp')) hop(); if (e.key === ' ' && mode === 'ready' && !document.querySelector('dialog[open]')) { pull = 1; launch(); } });
+addEventListener('keydown', e => { keys[e.key] = true; if (!e.repeat && WAYS[e.key]) swipe(WAYS[e.key]); if (e.key === ' ' && mode === 'ready' && !document.querySelector('dialog[open]')) { pull = 1; launch(); } });
 addEventListener('keyup', e => { keys[e.key] = false; });
 
 // ---------- What the physics reports, turned into sights and sounds
@@ -321,7 +338,15 @@ const on = {
     recenter();
     audio.play('clank'); shake = .3; pulse = .35; flash('say', save.hops > 2 ? 'Grind!' : run.grinds.count % 2 ? 'Flick up to hop!' : 'Keep the dot centered!', save.hops > 2 ? 900 : 2200);
   },
-  hop() { audio.play('air', { size: .3 }); },
+  hop() { audio.play('air', { size: .3 }); if (save.tricks.length < 3) flash('say', 'Swipe for a trick!', 900); },
+  trick({ key, coins }) {
+    const pay = Math.round(coins * bonus()), { name } = TRICKS[key];
+    act = { ...TRICKS[key], from: time, long: key.length > 1 ? .75 : .55 };
+    if (!save.tricks.includes(key)) save.tricks = [...save.tricks, key];
+    flash('say', `${name}!${pay ? ` +${short(pay)}` : ''}`, 1000);
+    audio.play('air', { size: .7 }); audio.play('gate', { pitch: Math.min(8, run.air.chain), gain: .6 }); pulse = .35;
+    burst(ballPos, key.length * 14, CONFETTI, { speed: 8, life: .7, vz: run.ball.vz });
+  },
   hopped({ times: by }) {
     save.hops++; recenter();
     audio.play('clank'); audio.play('gate', { pitch: Math.min(8, by * 2), gain: .7 }); shake = .3; pulse = .5; flash('say', `Hop combo ${times(by)}!`, 900);
@@ -352,7 +377,7 @@ function updateRoll(dt) {
   for (let i = 0; i < n && !run.over; i++) run.step(dt / n, steer);
   for (const e of run.events.splice(0)) on[e.type](e);
   const b = run.ball, L = S.scaleAt(b.z), speed = Math.hypot(b.vx, b.vy, b.vz);
-  if (run.hang > S.BIG_AIR) flash('say', `Big air! ${secs(run.hang)}`, 700);
+  if (run.hang > S.BIG_AIR && !act) flash('say', save.tricks.length < 3 ? 'Swipe for a trick!' : `Big air! ${secs(run.hang)}`, 700);
   const { left, chain } = run.air;
   $('combo').classList.toggle('on', chain > 0);
   if (chain) { $('combo').firstChild.textContent = `Combo ${times(run.nextAir())}`; $('combo').lastChild.style.transform = `scaleX(${run.grind ? 1 : clamp(left / S.COMBO, 0, 1)})`; }
@@ -414,7 +439,13 @@ function placeBall(dt) {
   for (const o of stuck) need = Math.max(need, -v3.copy(o.at).applyQuaternion(spin).y + o.reach * .55 - b.r);
   lift = damp(lift, b.grounded ? Math.min(need, b.r * .4) : 0, 18, dt);
   ballPos.set(b.x, b.y + lift, b.z);
-  core.position.copy(ballPos); core.quaternion.copy(spin); core.scale.setScalar(b.r * .97);
+  core.quaternion.copy(spin); core.scale.setScalar(b.r * .97);
+  const done = act ? Math.min(1, (time - act.from) / act.long) : 1, peak = Math.sin(Math.PI * done), turn = THREE.MathUtils.smoothstep(done, 0, 1) * Math.PI * 2;
+  if (done === 1) act = null;
+  out = act ? act.out * peak : 0; ring = act ? act.ring * peak : 0;
+  pose.position.copy(ballPos);
+  if (act) { pose.scale.fromArray(act.size).subScalar(1).multiplyScalar(peak).addScalar(1); pose.rotation.set(...act.spin.map(n => n * turn)); } else { pose.scale.setScalar(1); pose.rotation.set(0, 0, 0); }
+  pose.updateMatrix();
   if (b.z < 5) sling.update(dt, b);
 
   guide.visible = mode === 'ready' && pull > .15;
@@ -448,8 +479,9 @@ function drawThings(dt, L) {
   for (const o of stuck) {
     o.at.setLength(Math.max(o.at.length(), run.ball.r - o.reach * .25)); // ride up as the ball grows
     q.copy(spin).multiply(o.turn);
-    v3.set(0, -o.r, 0).applyQuaternion(o.turn).add(o.at).applyQuaternion(spin).add(ballPos);
-    draw(o.id, m4.compose(v3, q, size3.setScalar(o.r)));
+    v3.set(0, -o.r, 0).applyQuaternion(o.turn).add(o.at).applyQuaternion(spin).multiplyScalar(1 + out);
+    if (ring) { const far = v3.length(); v3.y *= 1 - ring; v3.setLength(far); }
+    draw(o.id, m4.compose(v3, q, size3.setScalar(o.r)).premultiply(pose.matrix));
   }
   for (const id in kinds) { const m = kinds[id]; m.visible = m.count > 0; m.instanceMatrix.needsUpdate = m.visible; }
 

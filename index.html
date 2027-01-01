@@ -30,8 +30,8 @@ body.pulling .ready,body:not([data-mode=ready]) .ready,body:not([data-mode=roll]
 .pill{background:#fff;border-radius:99px;height:44px;padding:0 16px 0 6px;display:flex;align-items:center;gap:8px;font:400 23px/1 "Lilita One",sans-serif}
 .pill svg{width:32px;height:32px}
 #bar>span{display:flex;gap:10px}
-#mute,#restart{pointer-events:auto;width:44px;height:44px;border-radius:50%;background:#fff;display:grid;place-items:center}
-#mute svg,#restart svg{width:24px;height:24px;fill:none;stroke:var(--ink);stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+#mute,#restart,#tricks{pointer-events:auto;width:44px;height:44px;border-radius:50%;background:#fff;display:grid;place-items:center}
+#mute svg,#restart svg,#tricks svg{width:24px;height:24px;fill:none;stroke:var(--ink);stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
 #mute[aria-pressed=true] .on,#mute[aria-pressed=false] .off{display:none}
 #restart.glow{background:var(--sun);animation:glow 1.4s ease-in-out infinite}
 @keyframes glow{50%{box-shadow:0 0 0 7px #ffd23f66}}
@@ -88,8 +88,10 @@ h1{font-size:clamp(46px,14vw,64px);transform:rotate(-3deg)}
 [data-mode=over] #card{transform:none}
 #far{font-size:76px;margin-top:-36px}
 #record{display:inline-block;background:var(--sun);border-radius:9px;padding:2px 12px;font:400 20px/1.3 "Lilita One",sans-serif;transform:rotate(-2deg)}
-#facts{margin:12px 0 0;display:grid;grid-template-columns:1fr auto;gap:3px 12px;text-align:left}
-#facts dd{margin:0;text-align:right;font:400 19px/1.25 "Lilita One",sans-serif}
+#facts,#moves{margin:12px 0 0;display:grid;grid-template-columns:1fr auto;gap:3px 12px;text-align:left}
+#moves{margin-bottom:18px}
+#moves dt{font:400 22px/1.25 sans-serif}
+#facts dd,#moves dd{margin:0;text-align:right;font:400 19px/1.25 "Lilita One",sans-serif}
 #why{margin:10px 0 14px;color:#75608a}
 #next{width:100%;min-height:62px;border-radius:18px;background:#22b573;color:#fff;font:400 29px/1 "Lilita One",sans-serif;box-shadow:0 6px 0 #14814f;display:flex;align-items:center;justify-content:center;gap:10px}
 #next svg{width:34px;height:34px}
@@ -100,7 +102,7 @@ dialog h2{font-size:31px}
 dialog p{margin:12px 0 18px;color:#75608a}
 dialog button{width:100%;min-height:48px;border-radius:16px;background:none;color:#75608a}
 #again #newhill{min-height:62px;background:#22b573;color:#fff;font:400 29px/1 "Lilita One",sans-serif;box-shadow:0 6px 0 #14814f;margin-bottom:12px}
-#stay,#done{background:#efe8f5;color:var(--ink);margin-bottom:4px}
+#stay,#done,#shut{background:#efe8f5;color:var(--ink);margin-bottom:4px}
 dialog .sure{background:#c8203f;color:#fff}
 #codes #copy{background:var(--ink);color:#fff;font:400 26px/1.2 "Lilita One",sans-serif;letter-spacing:.04em;min-height:62px;padding:8px;text-wrap:balance}
 #codes #copynote{margin:6px 0 20px}
@@ -117,7 +119,7 @@ dialog .sure{background:#c8203f;color:#fff}
 </head>
 <body data-mode="load">
 <canvas id="view" aria-label="Game view. Drag back and let go to launch, then drag left or right to nudge the ball."></canvas>
-<div id="bar" class="ui ready"><div class="pill" id="purse"></div><span><button id="restart" aria-label="Start over"><svg viewBox="0 0 24 24"><path d="M5 12a7 7 0 1 0 2.500-5.400M7 2.500v4.500h4.500"/></svg></button><button id="mute" aria-pressed="false" aria-label="Mute"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/><path class="on" d="M16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11"/><path class="off" d="m17 9.5 5 5m0-5-5 5"/></svg></button></span></div>
+<div id="bar" class="ui ready"><div class="pill" id="purse"></div><span><button id="tricks" aria-label="Trick book"><svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/></svg></button><button id="restart" aria-label="Start over"><svg viewBox="0 0 24 24"><path d="M5 12a7 7 0 1 0 2.500-5.400M7 2.500v4.500h4.500"/></svg></button><button id="mute" aria-pressed="false" aria-label="Mute"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/><path class="on" d="M16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11"/><path class="off" d="m17 9.5 5 5m0-5-5 5"/></svg></button></span></div>
 <div id="title" class="ui ready"><h1>Sling & Cling</h1><div id="best"></div><button id="keep" hidden></button></div>
 <div id="shop" class="ui ready"><div id="hint" class="big">Pull back and let go</div><div id="cards"></div></div>
 <div id="hud" class="ui roll"><div id="size"><i></i><b></b></div><div id="meters" class="big"></div><div id="pay"><svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="13" fill="#ffc21a" stroke="#d98a00" stroke-width="4"/></svg><b></b></div><div id="combo"><b></b><i></i></div><div id="trip"><u></u><i></i></div></div>
@@ -126,6 +128,7 @@ dialog .sure{background:#c8203f;color:#fff}
 <div id="caught" class="ui big"></div>
 <div id="result" class="ui over"><div id="card"><div id="far" class="big"></div><div id="record">New record!</div><dl id="facts"></dl><p id="why"></p><button id="next"></button></div></div>
 <dialog id="again"><h2></h2><p></p><button id="newhill"></button><button id="stay">Keep rolling</button><button id="showcode">Save code</button><button id="erase"></button></dialog>
+<dialog id="book"><h2>Trick book</h2><p>Swipe while the ball is in the air. Two in one jump make a special one. Each repeat in a combo pays half.</p><dl id="moves"></dl><button id="shut">Keep rolling</button></dialog>
 <dialog id="codes"><h2>Save code</h2><p id="codewhy"></p><button id="copy"></button><p id="copynote" role="status"></p><form id="load-code"><input id="typed" aria-label="Save code" placeholder="Enter a code" autocomplete="off" autocapitalize="characters" spellcheck="false"><button>Load</button></form><p id="codenote" role="status"></p><button id="done">Keep rolling</button></dialog>
 <div id="load"><div class="big" style="font-size:34px">Rolling out the hill</div></div>
 <script type="module" src="main.js"></script>
