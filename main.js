@@ -257,7 +257,7 @@ const reach = () => innerWidth * .2;        // a drag this long steers as hard a
 view.onpointerdown = e => {
   if (drag || mode !== 'ready' && mode !== 'roll') return;
   view.setPointerCapture(e.pointerId);
-  drag = { id: e.pointerId, x: e.clientX, y: e.clientY, now: e.clientX, path: [{ t: e.timeStamp, x: e.clientX, y: e.clientY }] };
+  drag = { id: e.pointerId, x: e.clientX, y: e.clientY, now: e.clientX, flick: e };
 };
 view.onpointermove = e => {
   if (e.pointerId !== drag?.id) return;
@@ -267,21 +267,21 @@ view.onpointermove = e => {
   if (mode === 'roll') {
     steer = clamp(-dx / reach(), -1, 1);
     if (Math.abs(dx) > reach()) drag.x = e.clientX - Math.sign(dx) * reach(); // so turning back answers at once
-    drag.path = [...drag.path.filter((p, i, all) => i === all.length - 1 || e.timeStamp - p.t < 120), { t: e.timeStamp, x: e.clientX, y: e.clientY }];
-    const up = drag.path[0].y - e.clientY;
-    if (up > 36 && up > Math.abs(e.clientX - drag.path[0].x)) hop();
+    const { flick } = drag, up = flick.clientY - e.clientY;
+    if (up < 0 || e.timeStamp - flick.timeStamp > 120) drag.flick = e; // too slow to be a flick, so start over from here
+    else if (up > 36 && up > Math.abs(e.clientX - flick.clientX)) hop();
   }
 };
 view.onpointerup = e => { if (e.pointerId === drag?.id) { drag = null; steer = 0; if (mode === 'ready') launch(); } };
 view.onpointercancel = view.onlostpointercapture = e => { if (e.pointerId === drag?.id) drag = null; }; // the pull springs back
 // Wherever the thumb is now becomes the middle.
-function recenter() { steer = 0; if (drag) { drag.x = drag.now; drag.path = []; } }
-function hop() { if (run.grind && !run.grind.hop) { run.hop(); recenter(); } }
+function recenter() { steer = 0; if (drag) drag.x = drag.now; }
+function hop() { if (run.grind && run.ball.grounded) { run.hop(); recenter(); } }
 function launch() {
   if (pull < .15) return;
   placeBall(0); run.launch(pull, aim); setMode('roll'); if (save.runs < 3) flash('say', 'Drag to nudge the ball', 2600); pull = 0;
 }
-addEventListener('keydown', e => { keys[e.key] = true; if (e.key === ' ' || e.key === 'ArrowUp') hop(); if (e.key === ' ' && mode === 'ready' && !document.querySelector('dialog[open]')) { pull = 1; launch(); } });
+addEventListener('keydown', e => { keys[e.key] = true; if (!e.repeat && (e.key === ' ' || e.key === 'ArrowUp')) hop(); if (e.key === ' ' && mode === 'ready' && !document.querySelector('dialog[open]')) { pull = 1; launch(); } });
 addEventListener('keyup', e => { keys[e.key] = false; });
 
 // ---------- What the physics reports, turned into sights and sounds
@@ -316,7 +316,7 @@ const on = {
   },
   grind() {
     recenter();
-    audio.play('clank'); shake = .3; pulse = .35; flash('say', save.hops < 3 ? 'Balance! Flick up to hop' : 'Grind!', save.hops < 3 ? 2200 : 900);
+    audio.play('clank'); shake = .3; pulse = .35; flash('say', save.hops > 2 ? 'Grind!' : run.grinds.count % 2 ? 'Flick up to hop!' : 'Drag to balance!', save.hops > 2 ? 900 : 2200);
   },
   hop() { audio.play('air', { size: .3 }); },
   hopped({ times: by }) {
@@ -351,9 +351,8 @@ function updateRoll(dt) {
   const b = run.ball, L = S.scaleAt(b.z), speed = Math.hypot(b.vx, b.vy, b.vz);
   if (run.hang > S.BIG_AIR) flash('say', `Big air! ${secs(run.hang)}`, 700);
   const { left, chain } = run.air;
-  const going = chain > 0 || run.grind?.hops > 0;
-  $('combo').classList.toggle('on', going);
-  if (going) { $('combo').firstChild.textContent = `Next trick ${times(run.nextAir())}`; $('combo').lastChild.style.transform = `scaleX(${run.grind ? 1 : clamp(left / S.COMBO, 0, 1)})`; }
+  $('combo').classList.toggle('on', chain > 0);
+  if (chain) { $('combo').firstChild.textContent = `Next trick ${times(run.nextAir())}`; $('combo').lastChild.style.transform = `scaleX(${run.grind ? 1 : clamp(left / S.COMBO, 0, 1)})`; }
   if (speed > .3 * L) spin.premultiply(q.setFromAxisAngle(v3.set(b.vz, 0, -b.vx).normalize(), Math.min(15, speed / b.r) * (run.grind ? .3 : 1) * dt));
   const now = S.zoneAt(b.z);
   if (now > zone) { zone = now; flash('say', S.ZONES[zone].name, 2200); audio.play('zone'); burst(ballPos, 60, CONFETTI, { speed: 12, life: 1.4, vz: b.vz }); }
@@ -416,7 +415,7 @@ function placeBall(dt) {
   if (b.z < 5) sling.update(dt, b);
 
   guide.visible = mode === 'ready' && pull > .15;
-  for (let i = 0; i < 14; i++) {
+  if (guide.visible) for (let i = 0; i < 14; i++) {
     const far = .25 + i * (.08 + .14 * pull), x = b.x + Math.sin(aim) * far, z = b.z + Math.cos(aim) * far;
     guide.setMatrixAt(i, m4.compose(v3.set(x, S.groundAt(x, z) + .008, z), q.identity(), size3.setScalar(.026 * (1 - i / 22))));
   }
@@ -490,7 +489,7 @@ function showBalance() {
   const at = v3.copy(ballPos).setY(ballPos.y + run.ball.r).project(camera);
   $('balance').style.transform = `translate(${(at.x + 1) / 2 * innerWidth}px,${(1 - at.y) / 2 * innerHeight - 4}px)`;
   $('balance').lastChild.setAttribute('transform', `rotate(${-73 * clamp(r.lean, -1, 1)})`);
-  $('balance').classList.toggle('risky', Math.abs(r.lean) > .5);
+  $('balance').classList.toggle('risky', Math.abs(r.lean) > .4);
 }
 
 let sharpness = Math.min(devicePixelRatio, 2), pace = 16;

@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { LIP, RAIL, ZONES, ZONE_LENGTH, POOLS, bank, rails, featureAt, featureIndex, groundAt, place, scaleAt, stepsAt, zAt, zoneAt } from './sim.js';
 import { buildModel } from './models.js';
 
-const { clamp } = THREE.MathUtils, CHUNK = 12, BEHIND = 2, AHEAD = 11, TILE = 16;
+const CHUNK = 12, BEHIND = 2, AHEAD = 11, TILE = 16;
 const LOOK = [ // sky top, horizon (also the fog), sunlight, stars showing
   [0x3fa9f5, 0xd8f3ff, 0xfff3dd, 0], [0x4cc3e8, 0xe9ffd9, 0xfff6cf, 0], [0x5b8df0, 0xffe3ee, 0xfff0e0, 0], [0xff9a5c, 0xffe9a8, 0xffe2b0, 0],
   [0x7a5be0, 0xffc2d9, 0xffdcd0, .15], [0x1f9fc4, 0xc9fff2, 0xffffff, 0], [0x1c1147, 0x8b4fc9, 0xf3dcff, 1],
@@ -85,10 +85,10 @@ function groundTexture(surface) {
 
 // A sheet laid over the ground: at(i, j) gives steps along, steps across, and lift off the ground.
 export function drape(cols, rows, at, z0, fitted) {
-  const pos = [], uv = [], index = [];
+  const pos = [], uv = [], index = [], y0 = groundAt(0, z0);
   for (let j = 0; j <= rows; j++) for (let i = 0; i <= cols; i++) {
     const [s, x, lift] = at(i, j), [wx, wz] = place(s, x);
-    pos.push(wx, groundAt(wx, wz) - groundAt(0, z0) + lift * scaleAt(wz), wz - z0);
+    pos.push(wx, groundAt(wx, wz) - y0 + lift * scaleAt(wz), wz - z0);
     uv.push(...fitted ? [i / cols, j / rows] : [x / TILE + .5, s / TILE]);
     if (i < cols && j < rows) { const a = j * (cols + 1) + i, b = a + cols + 1; index.push(a, b, a + 1, a + 1, b, b + 1); }
   }
@@ -116,7 +116,6 @@ export function createWorld(scene) {
   const poolMaterial = type => pools[type] ||= new THREE.MeshPhongMaterial({ color: POOLS[type].color, emissive: POOLS[type].color, emissiveIntensity: .25, specular: 0xffffff, shininess: 60, side: THREE.DoubleSide, transparent: true, opacity: .92 });
   const rampMaterial = new THREE.MeshLambertMaterial({ map: chevrons(), side: THREE.DoubleSide });
   const railMaterial = new THREE.MeshPhongMaterial({ map: chevrons('#ffffff', '#ff3f9b', 8), emissive: 0xff3f9b, emissiveIntensity: .2, specular: 0xffffff, shininess: 90, side: THREE.DoubleSide });
-  const footMaterial = new THREE.MeshLambertMaterial({ color: 0x6a3fb0, side: THREE.DoubleSide, flatShading: true });
 
   const landmark = {
     pool: (f, z0) => new THREE.Mesh(drape(22, 3, (i, j) => {
@@ -126,17 +125,16 @@ export function createWorld(scene) {
     ramp: (f, z0) => new THREE.Mesh(drape(6, 8, (i, j) => [f.s + j * .98, f.x + (i / 3 - 1) * (f.r - .5), .05], z0, true), rampMaterial),
   };
 
-  // A rail is a tube, tapered at both ends. The ones on the track stand on a low wall.
-  const rail = (l, z0, from, to) => {
-    const n = Math.ceil((to - from) * 2), at = j => from + (to - from) * j / n, taper = j => clamp(Math.min(at(j) - l.s, l.s + l.length - at(j)) / 1.5, 0, 1);
-    const lay = x => l.side ? bank(LIP) - bank(x) : 0;
+  // Rails are tubes, tapered at both ends. All of them are made up front, as only the few in view are drawn.
+  for (const l of rails) {
+    const n = Math.ceil(l.length), z0 = zAt(l.s), taper = j => Math.min(1, j / 2, (n - j) / 2);
     const tube = new THREE.Mesh(drape(8, n, (i, j) => {
       const a = i / 8 * Math.PI * 2, r = RAIL * taper(j), x = l.x + Math.cos(a) * r;
-      return [at(j), x, lay(x) + l.h * taper(j) + Math.sin(a) * r];
+      return [l.s + j / n * l.length, x, (l.side ? bank(LIP) - bank(x) : 0) + l.h * taper(j) + Math.sin(a) * r];
     }, z0), railMaterial);
-    if (l.side) return [tube];
-    return [tube, new THREE.Mesh(drape(3, n, (i, j) => [at(j), l.x + (i < 2 ? -.17 : .17), i % 3 ? l.h * taper(j) : 0], z0), footMaterial)];
-  };
+    tube.position.set(0, groundAt(0, z0), z0); tube.receiveShadow = true;
+    scene.add(tube);
+  }
 
   function build(c) {
     const s0 = c * CHUNK, z0 = zAt(s0), group = new THREE.Group();
@@ -144,10 +142,6 @@ export function createWorld(scene) {
     group.add(sheet);
     const i = featureIndex(s0), f = [featureAt(i), featureAt(i + 1)].find(f => f && f.s >= s0 && f.s < s0 + CHUNK);
     if (landmark[f?.kind]) group.add(landmark[f.kind](f, z0));
-    for (const l of rails) {
-      const from = Math.max(l.s, s0), to = Math.min(l.s + l.length, s0 + CHUNK);
-      if (to > from) group.add(...rail(l, z0, from, to));
-    }
     group.traverse(m => { m.receiveShadow = true; });
     group.position.set(0, groundAt(0, z0), z0);
     group.userData.own = group.children.filter(m => m.isMesh).map(m => m.geometry);
