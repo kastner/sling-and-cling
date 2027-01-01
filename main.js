@@ -109,7 +109,7 @@ function burst(at, n, colors, { speed = 5, size = .16, life = .8, spread = .4, v
 }
 
 // ---------- Game state
-let mode = 'load', run, stuck, time = 0, pull = 0, aim = 0, drag = null, steer = 0, zone = 0, combo = 0, comboEnd = 0, shake = 0, lift = 0, winning = 0, gate = 0, pulse = 0, soak = 0, act = null, out = 0, ring = 0;
+let mode = 'load', run, stuck, time = 0, pull = 0, aim = 0, drag = null, steer = 0, zone = 0, combo = 0, comboEnd = 0, shake = 0, lift = 0, winning = 0, gate = 0, pulse = 0, soak = 0, act = null;
 const spin = new THREE.Quaternion(), camOffset = new THREE.Vector3(), look = new THREE.Vector3(), ballPos = new THREE.Vector3();
 const seeded = seed => () => { seed = seed + 0x6d2b79f5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 
@@ -194,8 +194,7 @@ $('erase').onclick = () => {
   if ($('erase').classList.contains('sure')) return startOver({ earned: 0, runs: 0, stars: 0, laps: 0, air: 0, hops: 0, tricks: [], tries: [0], since: 0, erased: Date.now() });
   $('erase').classList.add('sure'); $('erase').textContent = 'Tap again to erase it all';
 };
-$('again').onclick = e => { if (e.target === $('again') || e.target === $('stay')) $('again').close(); };
-$('codes').onclick = e => { if (e.target === $('codes') || e.target === $('done')) $('codes').close(); };
+for (const d of document.querySelectorAll('dialog')) d.onclick = e => { if (e.target === d || e.target.className === 'close') d.close(); };
 $('keep').onclick = $('showcode').onclick = () => {
   if (mode !== 'ready' || drag) return;
   $('again').close();
@@ -218,7 +217,6 @@ $('tricks').onclick = () => {
   $('moves').innerHTML = Object.entries(TRICKS).map(([key, { name }]) => `<dt>${[...key].map(way => ARROWS[way]).join(' ')}</dt><dd>${save.tricks.includes(key) ? name : '???'}</dd>`).join('');
   $('book').showModal();
 };
-$('book').onclick = e => { if (e.target === $('book') || e.target === $('shut')) $('book').close(); };
 $('mute').onclick = () => { save.muted = !save.muted; applyMute(); store(); };
 function applyMute() { audio.setMuted(save.muted); $('mute').setAttribute('aria-pressed', save.muted); }
 
@@ -270,20 +268,20 @@ view.onpointerdown = e => {
 };
 view.onpointermove = e => {
   if (e.pointerId !== drag?.id) return;
-  if (mode === 'roll' && run.grind && run.ball.grounded) { run.nudge((drag.last.clientX - e.clientX) / reach()); drag.x = e.clientX; drag.stroke.done ||= !run.grind; } // on a rail the thumb moves the dot, and only while it moves
-  if (drag.stroke.done) drag.x = e.clientX;    // the rest of a swipe does not steer
-  const { last, stroke } = drag, dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+  const { last, stroke } = drag, x = e.clientX - last.clientX, y = e.clientY - last.clientY, riding = mode === 'roll' && run.grind && run.ball.grounded;
+  if (riding && !stroke.done && Math.abs(x) > Math.abs(y)) { run.nudge(-x / reach()); stroke.done = !run.grind; } // the thumb moves the dot, but flicking up does not
+  if (riding || stroke.done) drag.x = e.clientX; // the rest of a swipe does not steer
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
   drag.last = e;
   if (mode === 'ready') { const was = pull; pull = clamp(dy / (innerHeight * .26), 0, 1); aim = clamp(dx / (innerWidth * .45), -1, 1) * .55; if (Math.abs(pull - was) > .012) audio.play('stretch', { pitch: pull }); }
   if (mode === 'roll') {
     steer = clamp(-dx / reach(), -1, 1);
     if (Math.abs(dx) > reach()) drag.x = e.clientX - Math.sign(dx) * reach(); // so turning back answers at once
     // A swipe is the thumb going fast, one way, for 30 pixels. Slowing down or turning starts another.
-    const x = e.clientX - last.clientX, y = e.clientY - last.clientY, far = Math.hypot(x, y);
-    const slow = far < .3 * (e.timeStamp - last.timeStamp), turned = x * stroke.x + y * stroke.y < .5 * far * Math.hypot(stroke.x, stroke.y);
+    const far = Math.hypot(x, y), slow = far < .3 * (e.timeStamp - last.timeStamp), turned = x * stroke.x + y * stroke.y < .5 * far * Math.hypot(stroke.x, stroke.y);
     if (slow || turned) drag.stroke = { x, y }; else { stroke.x += x; stroke.y += y; }
     const s = drag.stroke, wide = Math.abs(s.x) > Math.abs(s.y);
-    if (!s.done && Math.hypot(s.x, s.y) > 30) s.done = swipe(wide ? s.x < 0 ? 'L' : 'R' : s.y < 0 ? 'U' : 'D');
+    if (!slow && !s.done && Math.hypot(s.x, s.y) > 30) s.done = swipe(wide ? s.x < 0 ? 'L' : 'R' : s.y < 0 ? 'U' : 'D');
   }
 };
 view.onpointerup = e => { view.onpointermove(e); if (e.pointerId === drag?.id) { drag = null; steer = 0; if (mode === 'ready') launch(); } };
@@ -342,7 +340,7 @@ const on = {
   hop() { audio.play('air', { size: .3 }); if (save.tricks.length < 3) flash('say', 'Swipe for a trick!', 900); },
   trick({ key, coins }) {
     const pay = Math.round(coins * bonus()), { name } = TRICKS[key];
-    act = { ...TRICKS[key], from: time, long: key.length > 1 ? .75 : .55 };
+    act = { ...TRICKS[key], from: time, long: key.length > 1 ? .6 : .45 };
     if (!save.tricks.includes(key)) save.tricks = [...save.tricks, key];
     flash('say', `${name}!${pay ? ` +${short(pay)}` : ''}`, 1000);
     audio.play('air', { size: .7 }); audio.play('gate', { pitch: Math.min(8, run.air.chain), gain: .6 }); pulse = .35;
@@ -378,7 +376,8 @@ function updateRoll(dt) {
   for (let i = 0; i < n && !run.over; i++) run.step(dt / n, steer);
   for (const e of run.events.splice(0)) on[e.type](e);
   const b = run.ball, L = S.scaleAt(b.z), speed = Math.hypot(b.vx, b.vy, b.vz);
-  if (run.hang > S.BIG_AIR && !act) flash('say', save.tricks.length < 3 ? 'Swipe for a trick!' : `Big air! ${secs(run.hang)}`, 700);
+  const novice = save.tricks.length < 3;
+  if (run.hang > (novice ? .25 : S.BIG_AIR) && !act) flash('say', novice ? 'Swipe for a trick!' : `Big air! ${secs(run.hang)}`, 700);
   const { left, chain } = run.air;
   $('combo').classList.toggle('on', chain > 0);
   if (chain) { $('combo').firstChild.textContent = `Combo ${times(run.nextAir())}`; $('combo').lastChild.style.transform = `scaleX(${run.grind ? 1 : clamp(left / S.COMBO, 0, 1)})`; }
@@ -443,9 +442,8 @@ function placeBall(dt) {
   core.quaternion.copy(spin); core.scale.setScalar(b.r * .97);
   const done = act ? Math.min(1, (time - act.from) / act.long) : 1, peak = Math.sin(Math.PI * done), turn = THREE.MathUtils.smoothstep(done, 0, 1) * Math.PI * 2;
   if (done === 1) act = null;
-  out = act ? act.out * peak : 0; ring = act ? act.ring * peak : 0;
   pose.position.copy(ballPos);
-  if (act) { pose.scale.fromArray(act.size).subScalar(1).multiplyScalar(peak).addScalar(1); const [x, y, z] = act.spin; pose.rotation.set(x * turn, y * turn, z * turn); } else { pose.scale.setScalar(1); pose.rotation.set(0, 0, 0); }
+  if (act) { act.peak = peak; pose.scale.fromArray(act.size).subScalar(1).multiplyScalar(peak).addScalar(1); const [x, y, z] = act.spin; pose.rotation.set(x * turn, y * turn, z * turn); } else { pose.scale.setScalar(1); pose.rotation.set(0, 0, 0); }
   pose.updateMatrix();
   if (b.z < 5) sling.update(dt, b);
 
@@ -477,6 +475,7 @@ function drawThings(dt, L) {
   }
   for (const o of run.loose) { o.yaw += o.spin * dt; draw(o.item.id, m4.compose(v3.set(o.x, o.y, o.z), q.setFromAxisAngle(v3.set(.7, .5, .5).normalize(), o.yaw), size3.setScalar(o.r * Math.min(1, o.life * 2)))); }
   stuck = stuck.filter(o => o.r > run.ball.r * .1);                 // too small to see any more
+  const out = act ? act.out * act.peak : 0, ring = act ? act.ring * act.peak : 0;
   for (const o of stuck) {
     o.at.setLength(Math.max(o.at.length(), run.ball.r - o.reach * .25)); // ride up as the ball grows
     q.copy(spin).multiply(o.turn);

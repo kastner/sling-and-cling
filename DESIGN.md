@@ -13,7 +13,7 @@ On a rail the ball tips back toward the side it came from, slowly in the green p
 raises the combo, but the ball keeps tipping in the air. Swipe the dot right off the end to jump off. Falling off ends the combo, riding to the end adds to it. Rails have a line of small things to roll up. A combo tops out at x10.
 Swipes in the air, on a jump or a hop, are tricks: up, down, left and right are small ones, and one right after another makes a bigger one.
 A trick pays at once, like a short big air, and half as much each time it is repeated in the same combo. The first time in a combo
-also raises the combo. The ball squashes and spins and what is stuck to it flies out. Tricks are only for show: they never change where the ball goes.
+a bigger one also raises the combo. The ball squashes and spins and what is stuck to it flies out. Tricks are only for show: they never change where the ball goes.
 The trick book lists the swipes, and names the ones done so far.
 Things get bigger the farther you go, from buttons to moons. The hill ends at a finish line, and the ball
 flies off the last ramp to become a star. Runs end when momentum does.

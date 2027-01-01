@@ -54,7 +54,7 @@ export const upgradeCost = (key, level) => Math.round(UPGRADES[key].cost * 1.5 *
 export const income = level => 1 + .25 * level;
 export const worth = thing => .25 + 5 * thing.r; // coins for rolling something up, before income
 export const BIG_AIR = .5;                 // seconds off the ground before it counts
-// Big airs, full grinds, hops and new tricks close together are a combo. Each one adds 1 to what the next pays, everything
+// Big airs, full grinds, hops and new two-swipe tricks close together are a combo. Each one adds 1 to what the next pays, everything
 // rolled up in between adds a little more, and also holds the combo open a little longer.
 export const COMBO = 2.5;                  // seconds on the ground before it is lost
 export const TOP_COMBO = 10;               // as high as it goes
@@ -215,10 +215,10 @@ export function createRun(levels, random = Math.random) {
     const { grind, air, tricks } = run, L = scaleAt(ball.z);
     const up = grind ? grind.up : (ball.y - ball.r - groundAt(ball.x, ball.z)) / L, rise = grind ? grind.rise : (ball.vy + SLOPE * ball.vz) / L;
     if (ball.grounded || ball.z < 0 || clock < tricks.at + .08 || rise + Math.sqrt(Math.max(0, rise * rise + 2 * G * up)) < (grind ? .1 : .2) * G) return false;
-    const key = TRICKS[tricks.last + way] ? tricks.last + way : way, again = tricks.done[key] || 0, times = run.nextAir(), coins = airPay(TRICKS[key].worth, L) * times / 2 ** again;
-    tricks.at = clock; tricks.last = way; tricks.done[key] = again + 1; tricks.count++; tricks.coins += coins;
+    const key = TRICKS[tricks.last + way] ? tricks.last + way : way, again = tricks.done[key] || 0, times = run.nextAir(), coins = airPay(.25 * key.length, L) * times / 2 ** again;
+    tricks.at = clock; tricks.last = key.length > 1 ? '' : way; tricks.done[key] = again + 1; tricks.count++; tricks.coins += coins;
     air.left = COMBO; air.best = Math.max(air.best, times);
-    if (!again) air.chain++;
+    if (!again && key.length > 1) air.chain++;
     emit('trick', { key, coins });
     return true;
   };
