@@ -10,7 +10,7 @@
 import { ITEMS, POST } from './items.js';
 import { TRICKS } from './tricks.js';
 
-const L0 = 0.1, GROWTH = 200, G = 40, SLOPE = 0.16, CELL = 3, FEATURE = 42, SQUARE_CUBE = .42;
+const L0 = 0.1, GROWTH = 200, G = 40, SLOPE = 0.16, CELL = 3, FEATURE = 42, SQUARE_CUBE = .36;
 export const TRACK = 7;                    // half the track width, in steps
 export const ZONE_LENGTH = 264;            // in steps
 export const ZONES = [
@@ -77,14 +77,14 @@ function makeFeature(i) {
   if (i < 1 || (i + 2) * FEATURE > END) return null; // the home stretch is kept clear
   const pick = hash(i), s = (i + .3 + .3 * hash(i + .1)) * FEATURE;
   const pools = ZONES[Math.floor(s / ZONE_LENGTH)].pools;
-  if (pick < .5) return { kind: 'pool', type: pools[Math.floor(hash(i + .2) * pools.length)], s, x: (hash(i + .3) - .5) * 7, r: 2.4 + 1.6 * hash(i + .4) };
-  if (pick < .76) return { kind: 'ramp', s, x: (hash(i + .3) - .5) * 6, r: 2.6 };
+  if (pick < .42) return { kind: 'pool', type: pools[Math.floor(hash(i + .2) * pools.length)], s, x: (hash(i + .3) - .5) * 7, r: 2.4 + 1.6 * hash(i + .4) };
+  if (pick < .8) return { kind: 'ramp', s, x: (hash(i + .3) - .5) * 4, r: 3, tall: hash(i + .2) < .5 ? 1.8 : 3.4 }; // a kicker or a quarter pipe
   return { kind: 'band', s, x: (hash(i + .3) - .5) * 5, r: 2.6 };
 }
 let features;
 export const featureAt = i => features[i];
 export const featureIndex = s => Math.floor(s / FEATURE);
-const RAMP_LENGTH = 8;
+export const RAMP_LENGTH = 8;
 
 export const centerAt = s => clamp(s / 60, 0, 1) * (7 * Math.sin(s * .037 + hill * 2) + 3 * Math.sin(s * .083 + 1 + hill * 3));
 
@@ -128,7 +128,7 @@ function relief(s, x) {
   const f = featureAt(featureIndex(s));
   let h = clamp(s / 130, 0, 1) * (.42 + s / 2400) * (1.3 * Math.sin(s * .105) + .6 * Math.sin(s * .19 + 2)) + bank(x);
   if (f?.kind === 'ramp' && s > f.s && s < f.s + RAMP_LENGTH)
-    h += 1.1 * ((s - f.s) / RAMP_LENGTH) ** 2 * clamp((f.r - Math.abs(x - f.x)) * 2, 0, 1);
+    h += f.tall * ((s - f.s) / RAMP_LENGTH) ** 2 * clamp((f.r - Math.abs(x - f.x)) * 2, 0, 1);
   if (s > END) h += s < END + JUMP ? 4 * ((s - END) / JUMP) ** 2 : -60; // then the hill drops away
   return h;
 }
@@ -162,7 +162,8 @@ export function createRun(levels, random = Math.random) {
   }
   function spawn(cell, item, s, x, lift = 0) {
     if (!item) return;
-    const [wx, wz] = place(s, x), size = item.r * (.85 + .3 * random()), reach = size * item.foot, L = scaleAt(wz);
+    const [wx, wz] = place(s, x), size = item.r * (.85 + .3 * random()), reach = size * item.foot, L = scaleAt(wz), f = featureAt(featureIndex(s));
+    if (f?.kind === 'ramp' && item.r > .4 * L && s > f.s - 8 && s < f.s + RAMP_LENGTH + 2 && Math.abs(x - f.x) < f.r + reach / L) return; // nor blocks a ramp
     if (!lift && rails.some(l => s > l.s - 4 && s < l.s + l.length + 2 && Math.abs(x - l.x) < reach / L + (item.r > .5 * L ? 1.9 : .4))) return; // nothing big leans on a rail, and nothing is buried in one
     if (cell.some(o => Math.hypot(o.x - wx, o.z - wz) < o.reach + reach)) return;
     cell.push({ ...thing(item, size, wx, wz, random() * 6.28), y: groundAt(wx, wz) + lift * L });
@@ -216,7 +217,8 @@ export function createRun(levels, random = Math.random) {
     const up = grind ? grind.up : (ball.y - ball.r - groundAt(ball.x, ball.z)) / L, rise = grind ? grind.rise : (ball.vy + SLOPE * ball.vz) / L;
     return !ball.grounded && ball.z > 0 && clock > run.tricks.at + .08 && rise + Math.sqrt(Math.max(0, rise * rise + 2 * G * up)) > (grind ? .1 : .2) * G;
   };
-  // A swipe in the air. It pays at once, half as much each time it is repeated in a combo.
+  // A swipe in the air. It pays at once, half as much each time it is repeated in a combo. It also whips up the goo,
+  // as time in the air is time not growing.
   run.trick = way => {
     if (!run.canTrick()) return false;
     const { air, tricks } = run, L = scaleAt(ball.z);
@@ -224,6 +226,7 @@ export function createRun(levels, random = Math.random) {
     tricks.at = clock; tricks.last = key.length > 1 ? '' : way; tricks.done[key] = again + 1; tricks.count++; tricks.coins += coins;
     air.left = COMBO; air.best = Math.max(air.best, times);
     if (!again && key.length > 1) air.chain++;
+    run.stickiness = run.sticky > 0 ? Math.max(run.stickiness, 2.5) : 2.5; run.sticky = Math.min(5, Math.max(0, run.sticky) + .8 * key.length);
     emit('trick', { key, coins });
     return true;
   };
@@ -382,7 +385,7 @@ export function createRun(levels, random = Math.random) {
       emit('pool', { pool: inPool });
     }
     run.pool = inPool;
-    const pool = inPool ? POOLS[inPool] : {};
+    const pool = inPool ? POOLS[inPool] : {}, ramp = ball.grounded && f?.kind === 'ramp' && s > f.s && s < f.s + RAMP_LENGTH && Math.abs(across - f.x) < f.r;
 
     if (f?.kind === 'band' && Math.abs(across - f.x) < f.r && s > f.s && s < f.s + 3 && lastBand !== f.s && ball.y - ball.r < groundAt(ball.x, ball.z) + 2 * L) {
       lastBand = f.s;
@@ -397,7 +400,7 @@ export function createRun(levels, random = Math.random) {
       // A rolling ball spends 2/7 of the pull of the slope on spin, and rough ground stops small balls.
       ball.vx -= dt * g * nx * up * 2 / 7; ball.vz -= dt * g * nz * up * 2 / 7;
       slow += groundDrag(L, size) + speed * (pool.drag || 0);
-      ball.vz += (pool.boost || 0) * L * dt;
+      ball.vz += (ramp ? 30 : pool.boost || 0) * L * dt;
     }
     const keep = Math.max(0, 1 - slow * dt / speed);
     ball.vx *= keep; ball.vy *= keep; ball.vz *= keep;
@@ -415,6 +418,7 @@ export function createRun(levels, random = Math.random) {
       } else ball.vx += (home - ball.vx) * Math.min(1, 12 * dt);
     }
     ball.x += ball.vx * dt; ball.y += ball.vy * dt; ball.z += ball.vz * dt;
+    if (ramp && stepsAt(ball.z) > f.s + RAMP_LENGTH) emit('air', { pop: 4 * f.tall });
   }
 
   run.step = (dt, steer) => {

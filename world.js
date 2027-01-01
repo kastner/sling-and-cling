@@ -1,6 +1,6 @@
 // The hill, its landmarks and the sky. Everything is laid out in the track coordinates of sim.js.
 import * as THREE from 'three';
-import { LIP, RAIL, ZONES, ZONE_LENGTH, POOLS, bank, rails, featureAt, featureIndex, groundAt, place, scaleAt, stepsAt, zAt, zoneAt } from './sim.js';
+import { LIP, RAIL, ZONES, ZONE_LENGTH, POOLS, RAMP_LENGTH, bank, rails, featureAt, featureIndex, groundAt, place, scaleAt, stepsAt, zAt, zoneAt } from './sim.js';
 import { buildModel } from './models.js';
 
 const CHUNK = 12, BEHIND = 2, AHEAD = 11, TILE = 16;
@@ -122,7 +122,7 @@ export function createWorld(scene) {
       const a = i / 22 * Math.PI * 2, r = f.r * j / 3 * (1 + .13 * Math.sin(3 * a + f.s) + .07 * Math.sin(5 * a));
       return [f.s + Math.cos(a) * r, f.x + Math.sin(a) * r, .05];
     }, z0), poolMaterial(f.type)),
-    ramp: (f, z0) => new THREE.Mesh(drape(6, 8, (i, j) => [f.s + j * .98, f.x + (i / 3 - 1) * (f.r - .5), .05], z0, true), rampMaterial),
+    ramp: (f, z0) => new THREE.Mesh(drape(6, 8, (i, j) => [f.s + j / 8 * (RAMP_LENGTH - .15), f.x + (i / 3 - 1) * (f.r - .5), .05], z0, true), rampMaterial),
   };
 
   // Rails are tubes, tapered at both ends. All of them are made up front, as only the few in view are drawn.
@@ -180,6 +180,7 @@ export function createWorld(scene) {
       const at = Math.min(ZONES.length - 1, Math.max(0, s / ZONE_LENGTH)), a = LOOK[Math.floor(at)], b = LOOK[Math.min(ZONES.length - 1, Math.floor(at) + 1)], mix = THREE.MathUtils.smoothstep(at % 1, .88, 1);
       uniforms.top.value.lerpColors(a.top, b.top, mix); uniforms.horizon.value.lerpColors(a.horizon, b.horizon, mix);
       scene.fog.color.copy(uniforms.horizon.value); scene.fog.near = 40 * L; scene.fog.far = 125 * L;
+      rampMaterial.map.offset.y = -2 * time % 1; // the arrows run up the ramps
       stars.material.opacity = a.stars + (b.stars - a.stars) * mix;
       sky.position.copy(camera.position); sky.scale.setScalar(camera.far / 110);
       clouds.forEach((m, i) => { m.position.x = CLOUDS[i][0] + Math.sin(time * .15 + i) * 2; m.scale.setScalar(CLOUDS[i][3] * (1 - stars.material.opacity)); });
